@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createInitialState } from './domain';
-import { buildActivityHeatmap, buildAppAchievements, buildDailyAppRanking, decryptBackup, encryptBackup, loadAutomaticBackup, loadAutomaticBackups, loadFlowHistory, recordFlowSnapshot, saveAutomaticBackup } from './analytics';
+import { buildActivityHeatmap, buildAppAchievements, buildDailyAppRanking, decryptBackup, encryptBackup, loadAchievementHistory, loadAutomaticBackup, loadAutomaticBackups, loadFlowHistory, recordAchievementHistory, recordFlowSnapshot, saveAutomaticBackup } from './analytics';
 
 describe('flow history', () => {
   let values: Map<string, string>;
@@ -77,5 +77,14 @@ describe('flow history', () => {
     const restored = await decryptBackup(encrypted, 'neko-test-passphrase');
     expect(restored.today.activityMetrics.inputEvents).toBe(state.today.activityMetrics.inputEvents);
     await expect(decryptBackup(encrypted, 'wrong-passphrase')).rejects.toThrow();
+  });
+
+  it('persists unlocked app achievements with their first unlock time', () => {
+    const state = createInitialState();
+    const first = recordAchievementHistory(state.today.appUsage, { ...state.today.activityMetrics, appSwitches: 2 }, new Date('2026-12-26T10:00:00.000Z'));
+    const second = recordAchievementHistory(state.today.appUsage, { ...state.today.activityMetrics, appSwitches: 9 }, new Date('2026-12-26T11:00:00.000Z'));
+    expect(Object.keys(first).length).toBeGreaterThan(0);
+    expect(second[Object.keys(first)[0]]).toBe(first[Object.keys(first)[0]]);
+    expect(loadAchievementHistory()).toEqual(second);
   });
 });

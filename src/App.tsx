@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { createActivitySampler, type ActivitySample } from './core/activity';
-import { decryptBackup, encryptBackup, loadFlowHistory, recordFlowSnapshot, saveAutomaticBackup, type DailyFlowSnapshot, type EncryptedBackup } from './core/analytics';
+import { decryptBackup, encryptBackup, loadFlowHistory, recordAchievementHistory, recordFlowSnapshot, saveAutomaticBackup, type DailyFlowSnapshot, type EncryptedBackup } from './core/analytics';
 import {
   addFocusProgress,
   applyActivityAggregate,
@@ -176,6 +176,7 @@ function App() {
   useEffect(() => {
     saveState(state);
     saveAutomaticBackup(state);
+    recordAchievementHistory(state.today.appUsage, state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS);
     setFlowHistory(recordFlowSnapshot(state));
   }, [state]);
 

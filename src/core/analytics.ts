@@ -32,9 +32,11 @@ export interface AppAchievement {
   detail: string;
   progress: number;
   unlocked: boolean;
+  unlockedAt?: string;
 }
 
 const HISTORY_KEY = 'neko-flow/flow-history/v1';
+const ACHIEVEMENT_HISTORY_KEY = 'neko-flow/achievement-history/v1';
 
 const canUseStorage = (): boolean => typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 
@@ -106,9 +108,10 @@ export const buildDailyAppRanking = (appUsage: AppUsage[], limit = 5): AppRankin
 
 export const buildAppAchievements = (appUsage: AppUsage[], metrics: ActivityMetrics, limit = 5): AppAchievement[] => {
   const ranking = buildDailyAppRanking(appUsage, limit);
+  const history = loadAchievementHistory();
   return ranking.map((entry) => {
     const progress = Math.max(0, Math.min(100, Math.round((entry.minutes / 120) * 100)));
-    return {
+    const achievement: AppAchievement = {
       id: `app-${entry.id}-focus`,
       appName: entry.name,
       title: progress >= 100 ? '深度使用者' : '今日常驻',
@@ -118,9 +121,32 @@ export const buildAppAchievements = (appUsage: AppUsage[], metrics: ActivityMetr
       progress,
       unlocked: progress >= 100,
     };
+    return history[achievement.id] ? { ...achievement, unlockedAt: history[achievement.id], unlocked: true, progress: 100 } : achievement;
   }).map((entry, index) => index === 0 && metrics.appSwitches <= 8
-    ? { ...entry, title: '专注主场', detail: `${entry.appName} 是今天最稳定的工作场景`, unlocked: true, progress: 100 }
+    ? { ...entry, title: '专注主场', detail: `${entry.appName} 是今天最稳定的工作场景`, unlocked: true, progress: 100, unlockedAt: entry.unlockedAt ?? history[entry.id] }
     : entry);
+};
+
+export const loadAchievementHistory = (): Record<string, string> => {
+  if (!canUseStorage()) return {};
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(ACHIEVEMENT_HISTORY_KEY) ?? '{}') as unknown;
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, string> : {};
+  } catch {
+    return {};
+  }
+};
+
+export const recordAchievementHistory = (appUsage: AppUsage[], metrics: ActivityMetrics, now = new Date()): Record<string, string> => {
+  const current = loadAchievementHistory();
+  const next = { ...current };
+  buildAppAchievements(appUsage, metrics).forEach((achievement) => {
+    if (achievement.unlocked && !next[achievement.id]) next[achievement.id] = now.toISOString();
+  });
+  if (canUseStorage()) {
+    try { window.localStorage.setItem(ACHIEVEMENT_HISTORY_KEY, JSON.stringify(next)); } catch { /* local achievement history is best effort */ }
+  }
+  return next;
 };
 
 export const summarizeActivityMetrics = (metrics: ActivityMetrics): { input: number; mouse: number; switches: number; idle: number } => {
