@@ -1,5 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { LogicalPosition, PhysicalPosition, Position } from '@tauri-apps/api/dpi';
 import { ActivityAggregate, getDateKey } from '../core/domain';
+
+const COMPANION_POSITION_KEY = 'neko-flow/companion-position';
+let companionMoveUnlisten: (() => void) | undefined;
 
 export interface PlatformSnapshot {
   platform: string;
@@ -51,50 +55,100 @@ export const persistActivitySample = async (sample: ActivitySampleInput): Promis
   }
 };
 
+type CompanionWindowHandle = {
+  setPosition: (position: LogicalPosition | PhysicalPosition | Position) => Promise<void>;
+  onMoved: (handler: (event: { payload: { x: number; y: number } }) => void) => Promise<() => void>;
+};
 
-export const openCompanionWindow = async (): Promise<void> => {
+const rememberCompanionPosition = async (companion: CompanionWindowHandle): Promise<void> => {
+  try {
+    const saved = typeof window === 'undefined' ? undefined : window.localStorage.getItem(COMPANION_POSITION_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved) as { x?: number; y?: number };
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        const { PhysicalPosition } = await import('@tauri-apps/api/dpi');
+        await companion.setPosition(new PhysicalPosition(parsed.x, parsed.y));
+      }
+    }
+  } catch {
+    // A missing or invalid saved position should fall back to the platform default.
+  }
+  if (companionMoveUnlisten || typeof window === 'undefined') return;
+  companionMoveUnlisten = await companion.onMoved(({ payload }) => {
+    window.localStorage.setItem(COMPANION_POSITION_KEY, JSON.stringify(payload));
+  });
+};
+
+
+export const openCompanionWindow = async (): Promise<boolean> => {
   if (isTauri()) {
     try {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-      const existing = await WebviewWindow.getByLabel('companion');
+      const existing = (await WebviewWindow.getAll()).find((window) => window.label === 'companion');
       if (existing) {
+        await rememberCompanionPosition(existing);
         await existing.show();
         await existing.setFocus();
-        return;
+        return true;
       }
       const companion = new WebviewWindow('companion', {
         url: 'index.html#companion',
         title: 'Neko Flow Companion',
-        width: 330,
-        height: 420,
-        minWidth: 300,
-        minHeight: 390,
+        width: 280,
+        height: 360,
+        minWidth: 250,
+        minHeight: 320,
         decorations: false,
         transparent: false,
         alwaysOnTop: true,
         skipTaskbar: true,
         resizable: false,
       });
-      await new Promise<void>((resolve) => {
-        companion.once('tauri://created', () => resolve());
-        companion.once('tauri://error', () => resolve());
+      return await new Promise<boolean>((resolve) => {
+        companion.once('tauri://created', () => {
+          void rememberCompanionPosition(companion);
+          resolve(true);
+        });
+        companion.once('tauri://error', () => resolve(false));
       });
-    } catch {
-      // The dashboard remains usable when the desktop window API is unavailable.
+    } catch (error) {
+      console.error('Unable to open companion window', error);
+      return false;
     }
-    return;
   }
-  window.open(`${window.location.pathname}#companion`, 'neko-flow-companion', 'popup,width=330,height=420');
+  return Boolean(window.open(`${window.location.pathname}#companion`, 'neko-flow-companion', 'popup,width=280,height=360'));
+};
+
+export const openDashboardWindow = async (): Promise<boolean> => {
+  if (isTauri()) {
+    try {
+      const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      const main = (await WebviewWindow.getAll()).find((window) => window.label === 'main');
+      if (main) {
+        await main.show();
+        await main.setFocus();
+        return true;
+      }
+    } catch (error) {
+      console.error('Unable to focus main dashboard', error);
+    }
+    return false;
+  }
+  return Boolean(window.open(window.location.pathname, '_blank', 'noopener,noreferrer'));
 };
 
 export const closeCompanionWindow = async (): Promise<void> => {
   if (isTauri()) {
     try {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-      const existing = await WebviewWindow.getByLabel('companion');
-      if (existing) await existing.close();
-    } catch {
-      // The dashboard remains usable when the desktop window API is unavailable.
+      const existing = (await WebviewWindow.getAll()).find((window) => window.label === 'companion');
+      if (existing) {
+        await existing.close();
+        companionMoveUnlisten?.();
+        companionMoveUnlisten = undefined;
+      }
+    } catch (error) {
+      console.error('Unable to close companion window', error);
     }
     return;
   }

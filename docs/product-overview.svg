@@ -1,0 +1,24 @@
+<svg width="1200" height="560" viewBox="0 0 1200 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="560" gradientUnits="userSpaceOnUse"><stop stop-color="#171716"/><stop offset="1" stop-color="#2A211F"/></linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FF886B"/><stop offset="1" stop-color="#F36B4D"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#0A0909" flood-opacity=".28"/></filter>
+  </defs>
+  <rect width="1200" height="560" rx="34" fill="#F3F0EA"/><rect x="26" y="26" width="1148" height="508" rx="28" fill="url(#bg)"/>
+  <circle cx="960" cy="145" r="174" stroke="#F36B4D" stroke-opacity=".22"/><circle cx="960" cy="145" r="224" stroke="#F36B4D" stroke-opacity=".08"/><circle cx="960" cy="145" r="274" stroke="#F36B4D" stroke-opacity=".04"/>
+  <text x="76" y="91" fill="#F36B4D" font-family="Arial, PingFang SC, sans-serif" font-size="15" font-weight="700" letter-spacing="4">NEKO FLOW</text>
+  <text x="76" y="153" fill="#F8F1E7" font-family="Arial, PingFang SC, sans-serif" font-size="42" font-weight="700">让专注有一点陪伴</text>
+  <text x="76" y="190" fill="#BEB4A9" font-family="Arial, PingFang SC, sans-serif" font-size="18">时间轨迹 · 宠物成长 · 好友状态</text>
+  <rect x="76" y="235" width="220" height="52" rx="14" fill="url(#coral)"/><text x="108" y="268" fill="#211A18" font-family="Arial, PingFang SC, sans-serif" font-size="16" font-weight="700">开始一轮专注</text>
+  <text x="76" y="323" fill="#8F867C" font-family="Arial, PingFang SC, sans-serif" font-size="13">25:00  ·  Mochi 正在等你</text>
+  <g filter="url(#shadow)">
+    <ellipse cx="867" cy="412" rx="150" ry="25" fill="#080808" fill-opacity=".45"/>
+    <path d="M785 337C770 358 768 396 781 416C796 438 824 449 866 449C908 449 936 438 951 416C964 396 962 358 947 337H785Z" fill="#E5A67B" stroke="#2B211D" stroke-width="5"/>
+    <path d="M785 312L770 252L824 287L821 324L785 312ZM947 312L962 252L908 287L911 324L947 312Z" fill="#F2B387" stroke="#2B211D" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M781 313C781 272 812 243 866 243C920 243 951 272 951 313V349C951 391 921 416 866 416C811 416 781 391 781 349V313Z" fill="#F2B387" stroke="#2B211D" stroke-width="5"/>
+    <path d="M807 285H823V303H807V285ZM909 285H925V303H909V285Z" fill="#2B211D"/><path d="M859 315H873L866 325L859 315Z" fill="#2B211D"/><path d="M866 326V338M866 338C857 351 846 351 837 342M866 338C875 351 886 351 895 342" stroke="#2B211D" stroke-width="4" stroke-linecap="round"/>
+    <path d="M801 327C814 339 824 339 834 330M931 327C918 339 908 339 898 330" stroke="#DB806D" stroke-width="3" stroke-linecap="round"/><path d="M800 374C823 391 909 391 932 374" stroke="#F36B4D" stroke-width="6" stroke-linecap="round"/><path d="M866 377L876 389L866 401L856 389L866 377Z" fill="#F5D46C" stroke="#2B211D" stroke-width="3"/><path d="M952 333C982 330 988 352 973 364C962 372 950 364 954 354C958 346 967 347 970 354" stroke="#E5A67B" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <rect x="766" y="466" width="202" height="37" rx="18.5" fill="#2A2724" stroke="#5D5048"/><text x="823" y="490" fill="#F2E9DE" font-family="Arial, PingFang SC, sans-serif" font-size="14" font-weight="700">Mochi · Lv.12</text>
+  <g transform="translate(390 253)"><rect width="300" height="206" rx="20" fill="#F9F7F3"/><text x="26" y="39" fill="#A49A90" font-family="Arial, PingFang SC, sans-serif" font-size="11" font-weight="700" letter-spacing="2">TODAY · TIMELINE</text><text x="26" y="75" fill="#1D1C1A" font-family="Arial, PingFang SC, sans-serif" font-size="23" font-weight="700">今天的数字足迹</text><rect x="26" y="104" width="248" height="12" rx="6" fill="#EEE8DF"/><rect x="26" y="104" width="76" height="12" rx="6" fill="#F36B4D"/><rect x="112" y="104" width="41" height="12" rx="6" fill="#C69C6D"/><rect x="163" y="104" width="74" height="12" rx="6" fill="#81977D"/><rect x="245" y="104" width="29" height="12" rx="6" fill="#C48394"/><text x="26" y="145" fill="#69645E" font-family="Arial, PingFang SC, sans-serif" font-size="12">活跃 5h 18m</text><text x="26" y="177" fill="#F36B4D" font-family="Arial, PingFang SC, sans-serif" font-size="12" font-weight="700">隐私模式已开启</text><circle cx="260" cy="166" r="12" fill="#E2EEE0"/><path d="M254 166L258 170L266 160" stroke="#81977D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>

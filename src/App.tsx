@@ -34,20 +34,31 @@ import {
   ViewKey,
 } from './core/domain';
 import { exportState, loadState, saveState } from './core/storage';
+import {
+  createFocusRuntime,
+  claimFocusCredit,
+  createBreakRuntime,
+  elapsedForRuntime,
+  finishFocusRuntime,
+  loadFocusRuntime,
+  pauseFocusRuntime,
+  resumeFocusRuntime,
+  saveFocusRuntime,
+  subscribeFocusRuntime,
+  type FocusMode,
+  type SharedFocusRuntime,
+} from './core/focusRuntime';
 import { closeCompanionWindow, getActivitySnapshot, getPlatformSnapshot, openCompanionWindow, persistActivitySample, PlatformSnapshot } from './platform/runtime';
 import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission } from './platform/mobile';
 import { FocusCard } from './components/FocusCard';
 import { FriendsView } from './components/FriendsView';
 import { PetRoom } from './components/PetRoom';
+import { PetCollection } from './components/PetCollection';
 import { PixelPet } from './components/PixelPet';
 import { Sidebar } from './components/Sidebar';
 import { StatCard } from './components/StatCard';
 import { TimelinePanel } from './components/TimelinePanel';
 import { UsageBars } from './components/UsageBars';
-
-const FOCUS_TARGET_SECONDS = 25 * 60;
-
-type FocusStatus = 'idle' | 'running' | 'paused' | 'finished';
 
 function formatDayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
@@ -56,21 +67,44 @@ function formatDayLabel(date = new Date()): string {
 function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [activeView, setActiveView] = useState<ViewKey>('overview');
-  const [focusStatus, setFocusStatus] = useState<FocusStatus>('idle');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [focusRuntime, setFocusRuntime] = useState<SharedFocusRuntime>(() => loadFocusRuntime());
+  const [focusClock, setFocusClock] = useState(() => Date.now());
   const [toast, setToast] = useState<string>();
   const [platform, setPlatform] = useState<PlatformSnapshot>();
   const [mobileCapabilities, setMobileCapabilities] = useState<MobileCapabilities>();
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
   const [ignoredAppDraft, setIgnoredAppDraft] = useState('');
-  const sessionStartedAtRef = useRef<number | undefined>(undefined);
-  const accumulatedSecondsRef = useRef(0);
-  const focusStatusRef = useRef<FocusStatus>(focusStatus);
+  const focusRuntimeRef = useRef<SharedFocusRuntime>(focusRuntime);
   const settingsRef = useRef(state.settings);
+  const focusStatus = focusRuntime.status;
+  const focusMode: FocusMode = focusRuntime.mode;
+  const elapsedSeconds = elapsedForRuntime(focusRuntime, focusClock);
 
   useEffect(() => {
-    focusStatusRef.current = focusStatus;
-  }, [focusStatus]);
+    const applyRuntime = (next: SharedFocusRuntime) => {
+      const current = focusRuntimeRef.current;
+      if (next.updatedAt < current.updatedAt || (next.sessionId === current.sessionId && next.updatedAt === current.updatedAt && next.status === current.status)) return;
+      focusRuntimeRef.current = next;
+      setFocusRuntime(next);
+      setFocusClock(Date.now());
+    };
+    const syncFocusRuntime = () => applyRuntime(loadFocusRuntime());
+    const timer = window.setInterval(syncFocusRuntime, 1000);
+    const unsubscribe = subscribeFocusRuntime(applyRuntime);
+    window.addEventListener('storage', syncFocusRuntime);
+    return () => {
+      window.clearInterval(timer);
+      unsubscribe();
+      window.removeEventListener('storage', syncFocusRuntime);
+    };
+  }, []);
+
+  useEffect(() => {
+    setFocusClock(Date.now());
+    if (focusRuntime.status !== 'running') return undefined;
+    const timer = window.setInterval(() => setFocusClock(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [focusRuntime.sessionId, focusRuntime.status]);
 
   useEffect(() => {
     settingsRef.current = state.settings;
@@ -89,10 +123,29 @@ function App() {
   }, [state]);
 
   useEffect(() => {
+    const syncFromCompanion = () => {
+      const next = loadState();
+      setState((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+    };
+    window.addEventListener('storage', syncFromCompanion);
+    const syncTimer = window.setInterval(syncFromCompanion, 1000);
+    return () => {
+      window.removeEventListener('storage', syncFromCompanion);
+      window.clearInterval(syncTimer);
+    };
+  }, []);
+
+  useEffect(() => {
     void getPlatformSnapshot().then(async (nextPlatform) => {
       setPlatform(nextPlatform);
-      if (nextPlatform.isDesktopShell && state.settings.showOverlay) {
-        void openCompanionWindow();
+      if (nextPlatform.isDesktopShell) {
+        if (state.settings.showOverlay) {
+          void openCompanionWindow().then((opened) => {
+            if (!opened) setToast('悬浮宠物窗口暂时无法打开，请重试');
+          });
+        } else {
+          void closeCompanionWindow();
+        }
       }
       if (nextPlatform.isDesktopShell) {
         void getActivitySnapshot().then((snapshot) => {
@@ -137,11 +190,11 @@ function App() {
             if (snapshot) {
               setState((current) => applyActivityAggregate(current, snapshot));
             } else {
-              setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', sampledAt));
+              setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt));
             }
           });
         } else {
-          setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', new Date(sample.timestamp)));
+          setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', new Date(sample.timestamp)));
         }
       } else if (sample.isDesktopShell && !sample.isActive && settings.activityTrackingEnabled) {
         const sampledAt = new Date(sample.timestamp);
@@ -162,16 +215,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (focusStatus !== 'running') return undefined;
-    const timer = window.setInterval(() => {
-      const startedAt = sessionStartedAtRef.current ?? Date.now();
-      const nextElapsed = accumulatedSecondsRef.current + Math.floor((Date.now() - startedAt) / 1000);
-      setElapsedSeconds(nextElapsed);
-    }, 250);
-    return () => window.clearInterval(timer);
-  }, [focusStatus]);
-
-  useEffect(() => {
     if (!toast) return undefined;
     const timeout = window.setTimeout(() => setToast(undefined), 2600);
     return () => window.clearTimeout(timeout);
@@ -181,40 +224,98 @@ function App() {
   const petMood = useMemo(() => setPetMoodFromState(state).pet.mood, [state]);
   const dateLabel = formatDayLabel();
 
+  const persistFocus = (next: SharedFocusRuntime) => {
+    const persisted = { ...next, updatedAt: Date.now() };
+    focusRuntimeRef.current = persisted;
+    setFocusRuntime(persisted);
+    setFocusClock(Date.now());
+    saveFocusRuntime(persisted);
+    return persisted;
+  };
+
   const startFocus = () => {
-    sessionStartedAtRef.current = Date.now();
-    accumulatedSecondsRef.current = focusStatus === 'paused' ? elapsedSeconds : 0;
-    setElapsedSeconds(accumulatedSecondsRef.current);
-    setFocusStatus('running');
+    const current = focusRuntimeRef.current;
+    const next = current.status === 'paused' ? resumeFocusRuntime(current) : createFocusRuntime(current.mode);
+    persistFocus(next);
     setToast('Mochi 已经坐好，专注开始');
   };
 
   const pauseFocus = () => {
-    accumulatedSecondsRef.current = elapsedSeconds;
-    sessionStartedAtRef.current = undefined;
-    setFocusStatus('paused');
+    const current = focusRuntimeRef.current;
+    const next = pauseFocusRuntime(current, Date.now());
+    persistFocus(next);
     setToast('计时已暂停，随时可以继续');
   };
 
   const finishFocus = () => {
-    const duration = elapsedSeconds;
-    sessionStartedAtRef.current = undefined;
-    accumulatedSecondsRef.current = 0;
-    if (duration > 0) {
-      setState((current) => addFocusProgress(current, duration));
-      setToast(`完成 ${formatDuration(duration)}，Mochi 获得了新的经验`);
-    } else {
-      setToast('先开始一轮专注，再来领取经验吧');
+    const current = focusRuntimeRef.current;
+    const next = finishFocusRuntime(current, Date.now());
+    const duration = elapsedForRuntime(next);
+    if (current.phase === 'break') {
+      persistFocus({ ...createFocusRuntime(current.mode), status: 'idle', startedAt: undefined, elapsedSeconds: 0 });
+      setToast('休息结束，准备好下一轮了吗？');
+      return;
     }
-    setFocusStatus('finished');
+    if (duration > 0 && claimFocusCredit(current.sessionId)) {
+      persistFocus(next);
+      setState((currentState) => addFocusProgress(currentState, duration));
+      if (current.mode === 'pomodoro' && settingsRef.current.autoStart) {
+        persistFocus(createBreakRuntime());
+        setToast('本轮完成，5 分钟休息开始');
+        notifyTaskReminder('这一轮专注完成了，休息 5 分钟再继续吧。');
+      } else {
+        setToast(`完成 ${formatDuration(duration)}，Mochi 获得了新的经验`);
+      }
+    } else if (duration <= 0) {
+      persistFocus(next);
+      setToast('先开始一轮专注，再来领取经验吧');
+    } else {
+      setToast('另一扇窗口已经记下了这一轮专注');
+    }
   };
 
   const resetFocus = () => {
-    sessionStartedAtRef.current = undefined;
-    accumulatedSecondsRef.current = 0;
-    setElapsedSeconds(0);
-    setFocusStatus('idle');
+    const current = focusRuntimeRef.current;
+    persistFocus({ ...createFocusRuntime(current.mode), status: 'idle', startedAt: undefined, elapsedSeconds: 0 });
   };
+
+  const handleFocusModeChange = (mode: FocusMode) => {
+    const current = focusRuntimeRef.current;
+    if (current.status === 'running' || current.status === 'paused') return;
+    persistFocus({ ...createFocusRuntime(mode), status: 'idle', startedAt: undefined, elapsedSeconds: 0 });
+  };
+
+  const notifyTaskReminder = (message: string) => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification('Neko Flow', { body: message });
+    }
+    if (!settingsRef.current.soundEnabled || typeof window === 'undefined') return;
+    try {
+      const AudioContextCtor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextCtor) return;
+      const context = new AudioContextCtor();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = 660;
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.06, context.currentTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.22);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.24);
+      oscillator.addEventListener('ended', () => { void context.close(); }, { once: true });
+    } catch {
+      // A locked audio context should never interrupt the timer.
+    }
+  };
+
+  useEffect(() => {
+    if (focusRuntime.status !== 'running' || focusRuntime.mode === 'stopwatch') return;
+    if (elapsedSeconds < focusRuntime.targetSeconds) return;
+    const wasBreak = focusRuntime.phase === 'break';
+    finishFocus();
+    if (wasBreak) notifyTaskReminder('休息结束，准备好下一轮了吗？');
+  }, [elapsedSeconds, focusRuntime.mode, focusRuntime.status, focusRuntime.targetSeconds]);
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -230,9 +331,26 @@ function App() {
   const toggleCompanion = () => {
     const next = !state.settings.showOverlay;
     setState((current) => ({ ...current, settings: { ...current.settings, showOverlay: next } }));
-    if (next) void openCompanionWindow();
-    else void closeCompanionWindow();
-    setToast(next ? '桌面伴侣窗口已打开' : '桌面伴侣模式已关闭');
+    if (next) {
+      void openCompanionWindow().then((opened) => {
+        setToast(opened ? '桌面伴侣窗口已打开' : '悬浮宠物窗口暂时无法打开，请重试');
+      });
+      return;
+    }
+    void closeCompanionWindow();
+    setToast('桌面伴侣模式已关闭');
+  };
+
+  const toggleTaskReminder = () => {
+    const next = !state.settings.autoStart;
+    setState((current) => ({ ...current, settings: { ...current.settings, autoStart: next } }));
+    if (next && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      void Notification.requestPermission().then((permission) => {
+        setToast(permission === 'granted' ? '任务提醒已开启' : '任务提醒已开启，系统通知权限未授予');
+      });
+    } else {
+      setToast(next ? '任务提醒已开启' : '任务提醒已关闭');
+    }
   };
 
   const handleFeed = () => {
@@ -277,14 +395,38 @@ function App() {
     });
   };
 
+  const handlePetUpload = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setToast('请选择图片文件');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setToast('图片请控制在 2 MB 以内');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      setState((current) => ({ ...current, pet: { ...current.pet, species: 'custom', customImage: reader.result as string } }));
+      setToast('你的宠物形象已加入小屋');
+    };
+    reader.onerror = () => setToast('图片读取失败，请重试');
+    reader.readAsDataURL(file);
+  };
+
   const renderOverview = () => (
     <>
       <FocusCard
         petName={state.pet.name}
+        species={state.pet.species}
+        customImage={state.pet.customImage}
         mood={petMood}
         status={focusStatus}
         elapsedSeconds={elapsedSeconds}
-        targetSeconds={FOCUS_TARGET_SECONDS}
+        targetSeconds={focusRuntime.targetSeconds}
+        mode={focusMode}
+        phase={focusRuntime.phase}
+        onModeChange={handleFocusModeChange}
         onStart={startFocus}
         onPause={pauseFocus}
         onFinish={finishFocus}
@@ -326,10 +468,11 @@ function App() {
         <PetRoom pet={{ ...state.pet, mood: petMood }} onFeed={handleFeed} onOpenPet={() => undefined} />
         <section className="panel pet-progress-panel">
           <div className="panel-heading"><div><span className="section-kicker">GROWTH LOG</span><h3>成长记录</h3></div><span className="level-label">LEVEL {state.pet.level}</span></div>
-          <div className="growth-hero"><PixelPet mood={petMood} size="small" /><div><strong>今天也有好好陪伴</strong><span>还需要 {Math.max(1, 100 - Math.round((state.pet.experience / 1000) * 100))} 点经验升级</span></div></div>
+          <div className="growth-hero"><PixelPet mood={petMood} species={state.pet.species} customImage={state.pet.customImage} size="small" /><div><strong>今天也有好好陪伴</strong><span>还需要 {Math.max(1, 100 - Math.round((state.pet.experience / 1000) * 100))} 点经验升级</span></div></div>
           <div className="milestone-list"><div className="milestone is-done"><span><Check size={14} /></span><div><b>第一次专注</b><small>和 Mochi 认识的第一天</small></div><em>已完成</em></div><div className="milestone is-done"><span><Check size={14} /></span><div><b>连续 3 天</b><small>把节奏变成习惯</small></div><em>已完成</em></div><div className="milestone"><span>03</span><div><b>连续 7 天</b><small>解锁窗边的盆栽家具</small></div><em>还差 1 天</em></div><div className="milestone"><span>04</span><div><b>累计专注 20 小时</b><small>解锁新的夜间动作</small></div><em>{Math.min(99, Math.round((focusMinutes / 1200) * 100))}%</em></div></div>
         </section>
       </div>
+      <PetCollection pet={state.pet} onSelectSpecies={(species) => setState((current) => ({ ...current, pet: { ...current.pet, species, customImage: species === 'custom' ? current.pet.customImage : undefined } }))} onUpload={handlePetUpload} onClearCustom={() => setState((current) => ({ ...current, pet: { ...current.pet, species: 'mochi', customImage: undefined } }))} />
     </div>
   );
 
@@ -338,7 +481,7 @@ function App() {
       <div className="page-intro"><div><span className="section-kicker">PREFERENCES</span><h2>把陪伴调成你的样子。</h2><p>所有数据默认留在本机，设置也会跟着你。</p></div></div>
       <div className="settings-list">
         <SettingRow icon={LockKeyhole} label="隐私模式" description="只保存应用名称和时长，不记录窗口标题。" checked={state.settings.privacyMode} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, privacyMode: !current.settings.privacyMode } }))} />
-        <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, autoStart: !current.settings.autoStart } }))} />
+        <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={toggleTaskReminder} />
         <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持置顶与多屏。" checked={state.settings.showOverlay} onToggle={toggleCompanion} />
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
         <SettingRow icon={Radar} label="活动记录" description="按 15 秒采样应用名称和活跃时长，可随时暂停。" checked={state.settings.activityTrackingEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, activityTrackingEnabled: !current.settings.activityTrackingEnabled } }))} />

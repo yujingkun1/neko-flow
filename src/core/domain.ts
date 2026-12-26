@@ -1,7 +1,17 @@
 export type ViewKey = 'overview' | 'timeline' | 'pet' | 'friends' | 'settings';
 export type SessionStatus = 'idle' | 'running' | 'paused' | 'finished';
 export type PetMood = 'content' | 'focused' | 'sleepy' | 'hungry' | 'proud';
+export type PetSpecies = 'mochi' | 'mimi' | 'momo' | 'yuki' | 'kumo' | 'poyo' | 'custom';
 export type UsageCategory = '开发' | '设计' | '沟通' | '阅读' | '娱乐';
+
+export const PET_SPECIES: Array<{ id: Exclude<PetSpecies, 'custom'>; name: string; description: string }> = [
+  { id: 'mochi', name: 'Mochi', description: '橘色小猫' },
+  { id: 'mimi', name: 'Mimi', description: '奶油小猫' },
+  { id: 'momo', name: 'Momo', description: '桃粉小猫' },
+  { id: 'yuki', name: 'Yuki', description: '雪色小猫' },
+  { id: 'kumo', name: 'Kumo', description: '夜色小猫' },
+  { id: 'poyo', name: 'Poyo', description: '柠檬小猫' },
+];
 
 export interface AppUsage {
   id: string;
@@ -31,6 +41,8 @@ export interface FocusSession {
 
 export interface PetState {
   name: string;
+  species: PetSpecies;
+  customImage?: string;
   level: number;
   experience: number;
   coins: number;
@@ -111,6 +123,7 @@ export const createInitialState = (date = new Date()): AppState => ({
   schemaVersion: 2,
   pet: {
     name: 'Mochi',
+    species: 'mochi',
     level: 12,
     experience: 840,
     coins: 1280,

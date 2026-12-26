@@ -22,7 +22,7 @@ export function PetRoom({ pet, onFeed, onOpenPet, compact = false }: PetRoomProp
         <div className="room-star room-star-one">✦</div>
         <div className="room-star room-star-two">·</div>
         <div className="room-shelf"><span /><span /><span /></div>
-        <PixelPet mood={pet.mood} size="medium" name={pet.name} showName />
+        <PixelPet mood={pet.mood} species={pet.species} customImage={pet.customImage} size="medium" name={pet.name} showName />
         <div className="room-bed"><BedDouble size={23} /><span /></div>
       </div>
       <div className="pet-level-row"><span>Lv.{pet.level}</span><div className="pet-xp-track"><span style={{ width: `${xpPercent}%` }} /></div><span>{xpPercent}%</span></div>
