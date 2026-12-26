@@ -1,9 +1,19 @@
 import SwiftRs
 import Tauri
+#if os(iOS)
 import UIKit
+#endif
+
+private func applicationIsActive() -> Bool {
+  #if os(iOS)
+  return UIApplication.shared.applicationState == .active
+  #else
+  return true
+  #endif
+}
 
 private func capabilities() -> [String: Any] {
-  let isActive = UIApplication.shared.applicationState == .active
+  let isActive = applicationIsActive()
   return [
     "platform": "ios",
     "canReadAppUsage": false,
