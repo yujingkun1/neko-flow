@@ -1,7 +1,7 @@
 {
   "name": "neko-flow",
   "private": true,
-  "version": "0.4.6",
+  "version": "0.5.0",
   "description": "A privacy-first cross-platform focus companion with a living pixel pet.",
   "type": "module",
   "scripts": {
@@ -11,7 +11,10 @@
     "check": "tsc -b --pretty false",
     "test": "vitest run",
     "test:watch": "vitest",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "server:start": "node server/index.mjs",
+    "server:check": "node --check server/index.mjs",
+    "server:smoke": "node server/smoke.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.6.0",

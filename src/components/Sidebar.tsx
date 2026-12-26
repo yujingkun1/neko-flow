@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, Cat, Command, Settings2 } from 'lucide-react';
+import { BarChart3, CalendarDays, Cat, Command, Settings2, Users } from 'lucide-react';
 import { ViewKey } from '../core/domain';
 import { BrandMark } from './PixelPet';
 
@@ -12,6 +12,7 @@ const items: Array<{ key: ViewKey; label: string; icon: typeof BarChart3 }> = [
   { key: 'overview', label: '今日概览', icon: BarChart3 },
   { key: 'timeline', label: '时间轨迹', icon: CalendarDays },
   { key: 'pet', label: '宠物小屋', icon: Cat },
+  { key: 'friends', label: '好友状态', icon: Users },
 ];
 
 export function Sidebar({ activeView, onChange, petLevel }: SidebarProps) {

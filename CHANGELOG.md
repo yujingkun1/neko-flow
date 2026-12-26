@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 · SQLite and Neko Social
+
+- Added a Rust-side SQLite activity store with WAL mode, 90-day retention, app summaries, idle totals, and merged timeline blocks.
+- Added native idle detection for macOS, Linux, and Windows with a two-minute pause threshold.
+- Added the Neko Social service with anonymous device accounts, friend requests, presence, SSE events, and lightweight interactions.
+- Added a Friends view, VPS Docker Compose deployment, Caddy HTTPS reverse proxy, and server smoke coverage.
+- Added the `activity-probe` Tauri plugin with Android UsageStats access, iOS foreground-state bridge, and a shared mobile capability contract.
+- Added Android debug APK and iOS simulator build workflows.
+
 ## 0.4.6 · Companion consistency
 
 - Companion-window sessions now use the same focus reward pipeline as the dashboard.

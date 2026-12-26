@@ -1,0 +1,77 @@
+name: Neko Flow mobile builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'plugins/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile.yml'
+
+jobs:
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install dependencies
+        run: npm ci
+      - name: Initialize Android target
+        run: npm run tauri -- android init --ci --skip-targets-install
+      - name: Build debug APK
+        run: npm run tauri -- android build --debug --apk --target aarch64 --ci
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-android-debug
+          path: src-tauri/gen/android/app/build/outputs/apk/debug/*.apk
+
+  ios:
+    name: iOS simulator build
+    runs-on: macos-14
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - name: Install dependencies
+        run: npm ci
+      - name: Initialize iOS target
+        run: npm run tauri -- ios init --ci --skip-targets-install
+      - name: Build iOS simulator app
+        run: npm run tauri -- ios build --debug --target aarch64-sim --ci
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-ios-simulator
+          path: src-tauri/gen/apple/build/**/*.app

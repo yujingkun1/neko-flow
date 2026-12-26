@@ -22,6 +22,8 @@ import {
 import { createActivitySampler } from './core/activity';
 import {
   addFocusProgress,
+  applyActivityAggregate,
+  applyExternalUsageSummary,
   AppState,
   createInitialState,
   feedPet,
@@ -32,8 +34,10 @@ import {
   ViewKey,
 } from './core/domain';
 import { exportState, loadState, saveState } from './core/storage';
-import { getPlatformSnapshot, openCompanionWindow, PlatformSnapshot } from './platform/runtime';
+import { getActivitySnapshot, getPlatformSnapshot, openCompanionWindow, persistActivitySample, PlatformSnapshot } from './platform/runtime';
+import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission } from './platform/mobile';
 import { FocusCard } from './components/FocusCard';
+import { FriendsView } from './components/FriendsView';
 import { PetRoom } from './components/PetRoom';
 import { PixelPet } from './components/PixelPet';
 import { Sidebar } from './components/Sidebar';
@@ -56,6 +60,7 @@ function App() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [toast, setToast] = useState<string>();
   const [platform, setPlatform] = useState<PlatformSnapshot>();
+  const [mobileCapabilities, setMobileCapabilities] = useState<MobileCapabilities>();
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
   const [ignoredAppDraft, setIgnoredAppDraft] = useState('');
   const sessionStartedAtRef = useRef<number | undefined>(undefined);
@@ -84,7 +89,24 @@ function App() {
   }, [state]);
 
   useEffect(() => {
-    void getPlatformSnapshot().then(setPlatform);
+    void getPlatformSnapshot().then(async (nextPlatform) => {
+      setPlatform(nextPlatform);
+      if (nextPlatform.isDesktopShell) {
+        void getActivitySnapshot().then((snapshot) => {
+          if (snapshot) setState((current) => applyActivityAggregate(current, snapshot));
+        });
+      }
+      const capabilities = await getMobileCapabilities();
+      if (capabilities) setMobileCapabilities(capabilities);
+      if (!nextPlatform.isDesktopShell && capabilities?.canReadAppUsage) {
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        const summary = await getMobileUsageSummary(start.getTime(), Date.now());
+        if (summary?.apps?.length) {
+          setState((current) => applyExternalUsageSummary(current, summary.apps.map((entry) => ({ name: entry.appName, seconds: entry.seconds }))));
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -99,7 +121,37 @@ function App() {
         setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
       }
       if (sample.isActive && settings.activityTrackingEnabled && !isIgnored) {
-        setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', new Date(sample.timestamp)));
+        if (sample.isDesktopShell) {
+          const sampledAt = new Date(sample.timestamp);
+          void persistActivitySample({
+            dateKey: getDateKey(sampledAt),
+            sampledAt: sample.timestamp,
+            startHour: sampledAt.getHours() + sampledAt.getMinutes() / 60 + sampledAt.getSeconds() / 3600,
+            appName: sample.appName,
+            seconds: 15,
+            active: true,
+          }).then((snapshot) => {
+            if (snapshot) {
+              setState((current) => applyActivityAggregate(current, snapshot));
+            } else {
+              setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', sampledAt));
+            }
+          });
+        } else {
+          setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', new Date(sample.timestamp)));
+        }
+      } else if (sample.isDesktopShell && !sample.isActive && settings.activityTrackingEnabled) {
+        const sampledAt = new Date(sample.timestamp);
+        void persistActivitySample({
+          dateKey: getDateKey(sampledAt),
+          sampledAt: sample.timestamp,
+          startHour: sampledAt.getHours() + sampledAt.getMinutes() / 60 + sampledAt.getSeconds() / 3600,
+          appName: '离开桌面',
+          seconds: 15,
+          active: false,
+        }).then((snapshot) => {
+          if (snapshot) setState((current) => applyActivityAggregate(current, snapshot));
+        });
       }
     });
     sampler.start();
@@ -212,6 +264,15 @@ function App() {
     setToast(`${appName} 已恢复记录`);
   };
 
+  const requestUsageAccess = () => {
+    void requestMobileUsagePermission().then((capabilities) => {
+      if (capabilities) {
+        setMobileCapabilities(capabilities);
+        setToast(capabilities.usagePermissionGranted ? '已开启使用情况访问' : (capabilities.message ?? '请完成系统授权'));
+      }
+    });
+  };
+
   const renderOverview = () => (
     <>
       <FocusCard
@@ -285,12 +346,15 @@ function App() {
         <div className="ignored-apps">{state.settings.ignoredApps.length === 0 ? <span className="ignored-empty">还没有加入应用</span> : state.settings.ignoredApps.map((appName) => <span className="ignored-chip" key={appName}>{appName}<button type="button" onClick={() => removeIgnoredApp(appName)} aria-label={`移除 ${appName}`}><X size={12} /></button></span>)}</div>
       </section>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
+      {mobileCapabilities && <section className="panel native-capability-panel"><div className="platform-heading"><div><span className="section-kicker">NATIVE BRIDGE</span><h3>原生能力</h3></div><span className={`platform-chip ${mobileCapabilities.usagePermissionGranted ? '' : 'is-warn'}`}><span className="status-dot" /> {mobileCapabilities.platform}</span></div><div className="native-capability-copy"><p>{mobileCapabilities.message ?? (mobileCapabilities.canReadAppUsage ? '可以读取本机应用时长，并与好友状态保持同步。' : '当前保留在线状态和本机前后台能力。')}</p>{mobileCapabilities.canRequestUsagePermission && !mobileCapabilities.usagePermissionGranted && <button type="button" className="outline-action" onClick={requestUsageAccess}>打开使用情况授权</button>}</div><div className="native-capability-grid"><span>应用时长 <b>{mobileCapabilities.canReadAppUsage ? '可用' : '待授权'}</b></span><span>在线状态 <b>{mobileCapabilities.canReportPresence ? '可用' : '不可用'}</b></span><span>活跃应用 <b>{mobileCapabilities.canReadActiveApp ? '可用' : '受限'}</b></span></div></section>}
       <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>
   );
 
-  const pageTitle: Record<ViewKey, string> = { overview: '晚安，Jingkun', timeline: '时间轨迹', pet: '宠物小屋', settings: '设置' };
-  const pageSubtitle: Record<ViewKey, string> = { overview: '今天也给自己留一点专注的空间。', timeline: '回看你把时间放在哪里。', pet: '专注会留下痕迹，陪伴会慢慢长大。', settings: '本地优先，简单可控。' };
+  const renderFriends = () => <FriendsView state={state} focusStatus={focusStatus} />;
+
+  const pageTitle: Record<ViewKey, string> = { overview: '晚安，Jingkun', timeline: '时间轨迹', pet: '宠物小屋', friends: '好友状态', settings: '设置' };
+  const pageSubtitle: Record<ViewKey, string> = { overview: '今天也给自己留一点专注的空间。', timeline: '回看你把时间放在哪里。', pet: '专注会留下痕迹，陪伴会慢慢长大。', friends: '看看谁正在专注，送一点轻轻的鼓励。', settings: '本地优先，简单可控。' };
 
   return (
     <div className="app-shell">
@@ -301,7 +365,7 @@ function App() {
           <div className="topbar-copy"><h1>{pageTitle[activeView]}</h1><p>{pageSubtitle[activeView]}</p></div>
           <div className="topbar-actions"><div className="date-stamp">{dateLabel}</div><button type="button" className="round-button" aria-label="搜索"><Search size={17} /></button><button type="button" className="round-button has-notice" aria-label="通知"><Bell size={17} /><span /></button><div className="user-avatar">J</div></div>
         </header>
-        <div className="content-wrap">{activeView === 'overview' ? renderOverview() : activeView === 'timeline' ? renderTimeline() : activeView === 'pet' ? renderPet() : renderSettings()}</div>
+        <div className="content-wrap">{activeView === 'overview' ? renderOverview() : activeView === 'timeline' ? renderTimeline() : activeView === 'pet' ? renderPet() : activeView === 'friends' ? renderFriends() : renderSettings()}</div>
       </main>
       {toast && <div className="toast" role="status"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
     </div>

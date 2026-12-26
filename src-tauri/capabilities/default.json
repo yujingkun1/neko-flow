@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default capabilities for Neko Flow",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "activity-probe:default"]
 }

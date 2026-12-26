@@ -1,4 +1,4 @@
-export type ViewKey = 'overview' | 'timeline' | 'pet' | 'settings';
+export type ViewKey = 'overview' | 'timeline' | 'pet' | 'friends' | 'settings';
 export type SessionStatus = 'idle' | 'running' | 'paused' | 'finished';
 export type PetMood = 'content' | 'focused' | 'sleepy' | 'hungry' | 'proud';
 export type UsageCategory = '开发' | '设计' | '沟通' | '阅读' | '娱乐';
@@ -51,6 +51,19 @@ export interface DayStats {
   inputScore: number;
   appUsage: AppUsage[];
   timeline: TimelineBlock[];
+}
+
+export interface ActivityAggregate {
+  hasData: boolean;
+  activeSeconds: number;
+  idleSeconds: number;
+  appUsage: AppUsage[];
+  timeline: TimelineBlock[];
+}
+
+export interface ExternalUsageEntry {
+  name: string;
+  seconds: number;
 }
 
 export interface AppSettings {
@@ -224,6 +237,50 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
       activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
       appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
       timeline: mergeTimelineBlock(state.today.timeline, appName, category, colorForCategory[category], now, safeSeconds),
+    },
+  };
+};
+
+export const applyActivityAggregate = (state: AppState, aggregate: ActivityAggregate): AppState => {
+  if (!aggregate.hasData) return state;
+  return {
+    ...state,
+    today: {
+      ...state.today,
+      activeSeconds: Math.max(0, Math.round(aggregate.activeSeconds)),
+      distractionSeconds: Math.max(0, Math.round(aggregate.idleSeconds)),
+      appUsage: aggregate.appUsage,
+      timeline: aggregate.timeline,
+    },
+  };
+};
+
+export const applyExternalUsageSummary = (state: AppState, entries: ExternalUsageEntry[]): AppState => {
+  const appUsage = entries
+    .filter((entry) => entry.name && entry.seconds > 0)
+    .map((entry) => {
+      const category = categorizeApp(entry.name);
+      const readableId = entry.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const fallbackId = Array.from(entry.name.trim()).map((char) => char.codePointAt(0)?.toString(16) ?? '0').join('');
+      return {
+        id: `app-${readableId || fallbackId}`,
+        name: entry.name,
+        category,
+        minutes: entry.seconds / 60,
+        color: colorForCategory[category],
+        glyph: glyphForApp(entry.name),
+        trend: 0,
+      } satisfies AppUsage;
+    })
+    .sort((a, b) => b.minutes - a.minutes)
+    .slice(0, 8);
+  if (appUsage.length === 0) return state;
+  return {
+    ...state,
+    today: {
+      ...state.today,
+      activeSeconds: appUsage.reduce((total, item) => total + item.minutes * 60, 0),
+      appUsage,
     },
   };
 };

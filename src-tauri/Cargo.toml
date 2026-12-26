@@ -1,6 +1,6 @@
 [package]
 name = "neko-flow"
-version = "0.4.6"
+version = "0.5.0"
 description = "A privacy-first focus companion with a living pixel pet"
 authors = ["Jingkun Yu"]
 edition = "2021"
@@ -12,6 +12,8 @@ tauri-build = { version = "=2.6.0", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "=2.6.0", features = [] }
+rusqlite = { version = "=0.31.0", features = ["bundled"] }
+tauri-plugin-activity-probe = { path = "../plugins" }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

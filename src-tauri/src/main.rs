@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity_store;
+
 use serde::Serialize;
 use std::process::Command;
 
@@ -11,6 +13,7 @@ struct PlatformSnapshot {
     is_desktop_shell: bool,
     active_app: Option<String>,
     active_window: Option<String>,
+    idle_seconds: Option<u64>,
 }
 
 #[cfg(target_os = "macos")]
@@ -25,6 +28,20 @@ fn read_active_window() -> Option<(String, String)> {
         parts.next()?.to_string(),
         parts.next().unwrap_or_default().to_string(),
     ))
+}
+
+#[cfg(target_os = "macos")]
+fn read_idle_seconds() -> Option<u64> {
+    let output = Command::new("ioreg")
+        .args(["-c", "IOHIDSystem", "-d", "4"])
+        .output()
+        .ok()?;
+    let value = String::from_utf8_lossy(&output.stdout);
+    let nanoseconds = value.lines().find_map(|line| {
+        line.split_once("\"HIDIdleTime\" = ")
+            .and_then(|(_, raw)| raw.trim().parse::<u64>().ok())
+    })?;
+    Some(nanoseconds / 1_000_000_000)
 }
 
 #[cfg(target_os = "linux")]
@@ -91,6 +108,31 @@ fn read_active_window() -> Option<(String, String)> {
     Some(("Linux desktop".to_string(), title))
 }
 
+#[cfg(target_os = "linux")]
+fn read_idle_seconds() -> Option<u64> {
+    if let Ok(output) = Command::new("xprintidle").output() {
+        if output.status.success() {
+            if let Ok(milliseconds) = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<u64>()
+            {
+                return Some(milliseconds / 1_000);
+            }
+        }
+    }
+    if let Ok(output) = Command::new("xssstate").args(["-i"]).output() {
+        if output.status.success() {
+            if let Ok(milliseconds) = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<u64>()
+            {
+                return Some(milliseconds / 1_000);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "windows")]
 fn read_active_window() -> Option<(String, String)> {
     let script = r#"
@@ -124,8 +166,41 @@ if ($process -and $title.Length -gt 0) { Write-Output ($process.ProcessName + '|
     ))
 }
 
+#[cfg(target_os = "windows")]
+fn read_idle_seconds() -> Option<u64> {
+    let script = r#"
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public struct NekoFlowLastInputInfo { public uint cbSize; public uint dwTime; }
+public static class NekoFlowIdle {
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref NekoFlowLastInputInfo info);
+}
+'@
+$info = New-Object NekoFlowLastInputInfo
+$info.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($info)
+if ([NekoFlowIdle]::GetLastInputInfo([ref]$info)) {
+  $elapsed = [uint32]([Environment]::TickCount) - $info.dwTime
+  Write-Output ([math]::Floor($elapsed / 1000))
+}
+"#;
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u64>()
+        .ok()
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn read_active_window() -> Option<(String, String)> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+fn read_idle_seconds() -> Option<u64> {
     None
 }
 
@@ -135,7 +210,7 @@ fn get_platform_snapshot() -> PlatformSnapshot {
     PlatformSnapshot {
         platform: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
-        is_desktop_shell: true,
+        is_desktop_shell: cfg!(desktop),
         active_app: active
             .as_ref()
             .map(|window| window.0.clone())
@@ -144,6 +219,7 @@ fn get_platform_snapshot() -> PlatformSnapshot {
             .as_ref()
             .map(|window| window.1.clone())
             .or_else(|| std::env::var("NEKO_FLOW_ACTIVE_WINDOW").ok()),
+        idle_seconds: read_idle_seconds(),
     }
 }
 
@@ -155,7 +231,17 @@ fn greet(name: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_platform_snapshot, greet])
+        .setup(|app| {
+            activity_store::initialize(&app.handle()).map_err(std::io::Error::other)?;
+            Ok(())
+        })
+        .plugin(tauri_plugin_activity_probe::init())
+        .invoke_handler(tauri::generate_handler![
+            get_platform_snapshot,
+            activity_store::record_activity_sample,
+            activity_store::get_activity_snapshot,
+            greet
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Neko Flow");
 }

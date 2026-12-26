@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addFocusProgress, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
+import { addFocusProgress, applyExternalUsageSummary, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
 
 describe('Neko Flow domain rules', () => {
   it('formats durations for the dashboard', () => {
@@ -72,4 +72,16 @@ it('skips activity for paused tracking and ignored apps', () => {
   expect(recordActivity(ignored, 'Cursor', 30)).toEqual(ignored);
   const paused = { ...initial, settings: { ...initial.settings, activityTrackingEnabled: false } };
   expect(recordActivity(paused, 'Cursor', 30)).toEqual(paused);
+});
+
+it('applies a native usage summary without importing window titles', () => {
+  const initial = createInitialState();
+  const result = applyExternalUsageSummary(initial, [
+    { name: 'com.example.editor', seconds: 120 },
+    { name: '微信', seconds: 60 },
+  ]);
+  expect(result.today.activeSeconds).toBe(180);
+  expect(result.today.appUsage[0].name).toBe('com.example.editor');
+  expect(result.today.appUsage[1].name).toBe('微信');
+  expect(result.today.timeline).toEqual(initial.today.timeline);
 });
