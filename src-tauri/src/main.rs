@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::process::Command;
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PlatformSnapshot {
     platform: String,
     arch: String,

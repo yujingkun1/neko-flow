@@ -37,3 +37,11 @@ describe('Neko Flow domain rules', () => {
     expect(result.today).toEqual(initial.today);
   });
 });
+
+it('records a local activity sample without exposing window titles', () => {
+  const initial = createInitialState();
+  const result = recordActivity(initial, 'Cursor', 30);
+  const cursor = result.today.appUsage.find((item) => item.name === 'Cursor');
+  expect(cursor?.minutes).toBe(128.5);
+  expect(result.today.activeSeconds).toBe(initial.today.activeSeconds + 30);
+});

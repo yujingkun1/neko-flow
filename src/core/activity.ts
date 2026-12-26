@@ -15,7 +15,7 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
     const isActive = typeof document === 'undefined' ? true : document.visibilityState === 'visible' && document.hasFocus();
     onSample({
       timestamp: new Date().toISOString(),
-      appName: platform.isDesktopShell ? '当前应用' : '浏览器会话',
+      appName: platform.activeApp ?? (platform.isDesktopShell ? '当前应用' : '浏览器会话'),
       isActive,
     });
   };

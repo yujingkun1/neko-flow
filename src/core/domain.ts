@@ -159,6 +159,52 @@ export const formatTimer = (totalSeconds: number): string => {
 
 export const xpForNextLevel = (level: number): number => 250 + Math.max(0, level - 1) * 75;
 
+
+const categorizeApp = (name: string): UsageCategory => {
+  const normalized = name.toLowerCase();
+  if (/(cursor|code|xcode|terminal|iterm|visual studio|idea|sublime)/.test(normalized)) return '开发';
+  if (/(figma|sketch|illustrator|photoshop|affinity|blender)/.test(normalized)) return '设计';
+  if (/(wechat|slack|discord|teams|zoom|mail|outlook)/.test(normalized)) return '沟通';
+  if (/(notion|typora|word|docs|reader|preview|safari|chrome|edge)/.test(normalized)) return '阅读';
+  return '娱乐';
+};
+
+const colorForCategory: Record<UsageCategory, string> = {
+  开发: '#f36b4d',
+  设计: '#c69c6d',
+  沟通: '#6f9e8b',
+  阅读: '#99a58a',
+  娱乐: '#c48394',
+};
+
+const glyphForApp = (name: string): string => {
+  const normalized = name.toLowerCase();
+  if (normalized.includes('cursor') || normalized.includes('code')) return '⌘';
+  if (normalized.includes('figma')) return '✦';
+  if (normalized.includes('notion')) return 'N';
+  if (normalized.includes('music')) return '◖';
+  if (normalized.includes('wechat')) return '◎';
+  return name.trim().slice(0, 1).toUpperCase() || '•';
+};
+
+export const recordActivity = (state: AppState, appName: string, seconds = 15, includeActiveTime = true): AppState => {
+  const safeSeconds = Math.max(0, Math.round(seconds));
+  if (safeSeconds === 0 || !appName) return state;
+  const minutes = safeSeconds / 60;
+  const existing = state.today.appUsage.find((item) => item.name.toLowerCase() === appName.toLowerCase());
+  const appUsage = existing
+    ? state.today.appUsage.map((item) => item.id === existing.id ? { ...item, minutes: item.minutes + minutes } : item)
+    : [{ id: `app-${appName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: appName, category: categorizeApp(appName), minutes, color: colorForCategory[categorizeApp(appName)], glyph: glyphForApp(appName), trend: 0 }, ...state.today.appUsage];
+  return {
+    ...state,
+    today: {
+      ...state.today,
+      activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
+      appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
+    },
+  };
+};
+
 export const addFocusProgress = (state: AppState, seconds: number, now = new Date()): AppState => {
   const safeSeconds = Math.max(0, Math.round(seconds));
   if (safeSeconds === 0) return state;

@@ -24,6 +24,7 @@ import {
   formatDuration,
   getDateKey,
   setPetMoodFromState,
+  recordActivity,
   ViewKey,
 } from './core/domain';
 import { loadState, saveState } from './core/storage';
@@ -74,10 +75,13 @@ function App() {
   useEffect(() => {
     const sampler = createActivitySampler((sample) => {
       setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
+      if (sample.isActive) {
+        setState((current) => recordActivity(current, sample.appName, 15, focusStatus !== 'running'));
+      }
     });
     sampler.start();
     return sampler.stop;
-  }, []);
+  }, [focusStatus]);
 
   useEffect(() => {
     if (focusStatus !== 'running') return undefined;
