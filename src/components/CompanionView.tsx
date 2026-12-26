@@ -113,9 +113,8 @@ export function CompanionView() {
   };
 
   const closeWindow = () => {
-    const next = { ...state, settings: { ...state.settings, showOverlay: false } };
-    saveState(next);
-    setState(next);
+    // The close icon hides this companion instance. The settings switch remains
+    // the durable control for whether it should return on the next launch.
     void closeCompanionWindow();
   };
   const openDashboard = () => { void openDashboardWindow(); };

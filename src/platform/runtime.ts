@@ -58,6 +58,8 @@ export const persistActivitySample = async (sample: ActivitySampleInput): Promis
 type CompanionWindowHandle = {
   setPosition: (position: LogicalPosition | PhysicalPosition | Position) => Promise<void>;
   onMoved: (handler: (event: { payload: { x: number; y: number } }) => void) => Promise<() => void>;
+  outerSize: () => Promise<{ width: number; height: number }>;
+  center: () => Promise<void>;
 };
 
 const rememberCompanionPosition = async (companion: CompanionWindowHandle): Promise<void> => {
@@ -66,8 +68,22 @@ const rememberCompanionPosition = async (companion: CompanionWindowHandle): Prom
     if (saved) {
       const parsed = JSON.parse(saved) as { x?: number; y?: number };
       if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-        const { PhysicalPosition } = await import('@tauri-apps/api/dpi');
-        await companion.setPosition(new PhysicalPosition(parsed.x, parsed.y));
+        const { availableMonitors } = await import('@tauri-apps/api/window');
+        const monitors = await availableMonitors();
+        const size = await companion.outerSize();
+        const hasVisibleIntersection = monitors.some((monitor) => {
+          const left = monitor.position.x;
+          const top = monitor.position.y;
+          const right = left + monitor.size.width;
+          const bottom = top + monitor.size.height;
+          return parsed.x! + Math.min(size.width, 280) > left && parsed.x! < right && parsed.y! + Math.min(size.height, 360) > top && parsed.y! < bottom;
+        });
+        if (hasVisibleIntersection) {
+          const { PhysicalPosition } = await import('@tauri-apps/api/dpi');
+          await companion.setPosition(new PhysicalPosition(parsed.x, parsed.y));
+        } else {
+          await companion.center();
+        }
       }
     }
   } catch {
@@ -86,10 +102,11 @@ export const openCompanionWindow = async (): Promise<boolean> => {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
       const existing = (await WebviewWindow.getAll()).find((window) => window.label === 'companion');
       if (existing) {
+        await existing.unminimize().catch(() => undefined);
         await rememberCompanionPosition(existing);
         await existing.show();
         await existing.setFocus();
-        return true;
+        return await existing.isVisible().catch(() => true);
       }
       const companion = new WebviewWindow('companion', {
         url: 'index.html#companion',
@@ -106,8 +123,12 @@ export const openCompanionWindow = async (): Promise<boolean> => {
       });
       return await new Promise<boolean>((resolve) => {
         companion.once('tauri://created', () => {
-          void rememberCompanionPosition(companion);
-          resolve(true);
+          void (async () => {
+            await rememberCompanionPosition(companion);
+            await companion.show();
+            await companion.setFocus();
+            resolve(true);
+          })();
         });
         companion.once('tauri://error', () => resolve(false));
       });
@@ -143,9 +164,9 @@ export const closeCompanionWindow = async (): Promise<void> => {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
       const existing = (await WebviewWindow.getAll()).find((window) => window.label === 'companion');
       if (existing) {
-        await existing.close();
-        companionMoveUnlisten?.();
-        companionMoveUnlisten = undefined;
+        // Keep the static webview alive. Reusing a closed macOS webview can
+        // return success while leaving a native window invisible.
+        await existing.hide();
       }
     } catch (error) {
       console.error('Unable to close companion window', error);
