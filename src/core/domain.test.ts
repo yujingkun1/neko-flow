@@ -40,10 +40,11 @@ describe('Neko Flow domain rules', () => {
 
 it('records a local activity sample without exposing window titles', () => {
   const initial = createInitialState();
-  const result = recordActivity(initial, 'Cursor', 30);
+  const result = recordActivity(initial, 'Cursor', 30, true, new Date('2026-12-26T18:30:00+08:00'));
   const cursor = result.today.appUsage.find((item) => item.name === 'Cursor');
   expect(cursor?.minutes).toBe(128.5);
   expect(result.today.activeSeconds).toBe(initial.today.activeSeconds + 30);
+  expect(result.today.timeline.at(-1)?.label).toBe('Cursor');
 });
 
 it('keeps non-latin app ids distinct', () => {
@@ -52,4 +53,12 @@ it('keeps non-latin app ids distinct', () => {
   const browser = result.today.appUsage.find((item) => item.name === '浏览器会话');
   expect(browser?.id).toMatch(/^app-[0-9a-f-]+$/);
   expect(browser?.category).toBe('阅读');
+});
+
+it('skips activity for paused tracking and ignored apps', () => {
+  const initial = createInitialState();
+  const ignored = { ...initial, settings: { ...initial.settings, ignoredApps: ['Cursor'] } };
+  expect(recordActivity(ignored, 'Cursor', 30)).toEqual(ignored);
+  const paused = { ...initial, settings: { ...initial.settings, activityTrackingEnabled: false } };
+  expect(recordActivity(paused, 'Cursor', 30)).toEqual(paused);
 });

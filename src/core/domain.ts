@@ -59,10 +59,12 @@ export interface AppSettings {
   privacyMode: boolean;
   showOverlay: boolean;
   soundEnabled: boolean;
+  activityTrackingEnabled: boolean;
+  ignoredApps: string[];
 }
 
 export interface AppState {
-  schemaVersion: 1;
+  schemaVersion: 2;
   pet: PetState;
   today: DayStats;
   sessions: FocusSession[];
@@ -93,7 +95,7 @@ export const getDateKey = (date = new Date()): string => {
 };
 
 export const createInitialState = (date = new Date()): AppState => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   pet: {
     name: 'Mochi',
     level: 12,
@@ -137,6 +139,8 @@ export const createInitialState = (date = new Date()): AppState => ({
     privacyMode: true,
     showOverlay: false,
     soundEnabled: true,
+    activityTrackingEnabled: true,
+    ignoredApps: [],
   },
 });
 
@@ -187,9 +191,23 @@ const glyphForApp = (name: string): string => {
   return name.trim().slice(0, 1).toUpperCase() || '•';
 };
 
-export const recordActivity = (state: AppState, appName: string, seconds = 15, includeActiveTime = true): AppState => {
+const mergeTimelineBlock = (timeline: TimelineBlock[], appName: string, category: UsageCategory, color: string, now: Date, seconds: number): TimelineBlock[] => {
+  const startHour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+  const endHour = Math.min(24, startHour + seconds / 3600);
+  const nextTimeline = [...timeline].sort((a, b) => a.startHour - b.startHour);
+  const last = nextTimeline.at(-1);
+  if (last && last.label.toLowerCase() === appName.toLowerCase() && startHour <= last.endHour + 0.03) {
+    nextTimeline[nextTimeline.length - 1] = { ...last, endHour: Math.max(last.endHour, endHour) };
+    return nextTimeline;
+  }
+  return [...nextTimeline, { startHour, endHour, label: appName, category, color }].slice(-32);
+};
+
+export const recordActivity = (state: AppState, appName: string, seconds = 15, includeActiveTime = true, now = new Date()): AppState => {
   const safeSeconds = Math.max(0, Math.round(seconds));
   if (safeSeconds === 0 || !appName) return state;
+  const ignoredApps = state.settings.ignoredApps ?? [];
+  if (state.settings.activityTrackingEnabled === false || ignoredApps.some((item) => item.toLowerCase() === appName.toLowerCase())) return state;
   const minutes = safeSeconds / 60;
   const existing = state.today.appUsage.find((item) => item.name.toLowerCase() === appName.toLowerCase());
   const category = categorizeApp(appName);
@@ -205,6 +223,7 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
       ...state.today,
       activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
       appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
+      timeline: mergeTimelineBlock(state.today.timeline, appName, category, colorForCategory[category], now, safeSeconds),
     },
   };
 };

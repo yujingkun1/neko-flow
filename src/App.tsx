@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Download,
@@ -11,10 +11,13 @@ import {
   MoreHorizontal,
   MousePointer2,
   PauseCircle,
+  Plus,
+  Radar,
   Search,
   ShieldCheck,
   TimerReset,
   Zap,
+  X,
 } from 'lucide-react';
 import { createActivitySampler } from './core/activity';
 import {
@@ -54,13 +57,19 @@ function App() {
   const [toast, setToast] = useState<string>();
   const [platform, setPlatform] = useState<PlatformSnapshot>();
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
+  const [ignoredAppDraft, setIgnoredAppDraft] = useState('');
   const sessionStartedAtRef = useRef<number | undefined>(undefined);
   const accumulatedSecondsRef = useRef(0);
   const focusStatusRef = useRef<FocusStatus>(focusStatus);
+  const settingsRef = useRef(state.settings);
 
   useEffect(() => {
     focusStatusRef.current = focusStatus;
   }, [focusStatus]);
+
+  useEffect(() => {
+    settingsRef.current = state.settings;
+  }, [state.settings]);
 
   useEffect(() => {
     const todayKey = getDateKey();
@@ -80,9 +89,17 @@ function App() {
 
   useEffect(() => {
     const sampler = createActivitySampler((sample) => {
-      setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
-      if (sample.isActive) {
-        setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running'));
+      const settings = settingsRef.current;
+      const isIgnored = settings.ignoredApps.some((item) => item.toLowerCase() === sample.appName.toLowerCase());
+      if (!settings.activityTrackingEnabled) {
+        setLastActivity('活动记录已暂停');
+      } else if (isIgnored) {
+        setLastActivity(`${sample.appName} · 已忽略`);
+      } else {
+        setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
+      }
+      if (sample.isActive && settings.activityTrackingEnabled && !isIgnored) {
+        setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running', new Date(sample.timestamp)));
       }
     });
     sampler.start();
@@ -171,6 +188,30 @@ function App() {
     setToast('Mochi 吃饱了，亲密度上升');
   };
 
+  const addIgnoredApp = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextApp = ignoredAppDraft.trim();
+    if (!nextApp) return;
+    if (state.settings.ignoredApps.some((item) => item.toLowerCase() === nextApp.toLowerCase())) {
+      setToast('这个应用已经在黑名单里了');
+      return;
+    }
+    setState((current) => ({
+      ...current,
+      settings: { ...current.settings, ignoredApps: [...current.settings.ignoredApps, nextApp] },
+    }));
+    setIgnoredAppDraft('');
+    setToast(`${nextApp} 已加入隐私黑名单`);
+  };
+
+  const removeIgnoredApp = (appName: string) => {
+    setState((current) => ({
+      ...current,
+      settings: { ...current.settings, ignoredApps: current.settings.ignoredApps.filter((item) => item !== appName) },
+    }));
+    setToast(`${appName} 已恢复记录`);
+  };
+
   const renderOverview = () => (
     <>
       <FocusCard
@@ -235,7 +276,14 @@ function App() {
         <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, autoStart: !current.settings.autoStart } }))} />
         <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持置顶与多屏。" checked={state.settings.showOverlay} onToggle={toggleCompanion} />
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
+        <SettingRow icon={Radar} label="活动记录" description="按 15 秒采样应用名称和活跃时长，可随时暂停。" checked={state.settings.activityTrackingEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, activityTrackingEnabled: !current.settings.activityTrackingEnabled } }))} />
       </div>
+      <section className="panel privacy-panel">
+        <div className="panel-heading"><div><span className="section-kicker">PRIVATE LIST</span><h3>隐私黑名单</h3></div><Radar size={18} /></div>
+        <p className="privacy-panel-copy">加入黑名单的应用不会进入时长统计和时间轴，规则只保存在本机。</p>
+        <form className="ignore-form" onSubmit={addIgnoredApp}><input value={ignoredAppDraft} onChange={(event) => setIgnoredAppDraft(event.target.value)} placeholder="输入应用名称，例如 微信" aria-label="要忽略的应用名称" /><button type="submit"><Plus size={14} /> 添加</button></form>
+        <div className="ignored-apps">{state.settings.ignoredApps.length === 0 ? <span className="ignored-empty">还没有加入应用</span> : state.settings.ignoredApps.map((appName) => <span className="ignored-chip" key={appName}>{appName}<button type="button" onClick={() => removeIgnoredApp(appName)} aria-label={`移除 ${appName}`}><X size={12} /></button></span>)}</div>
+      </section>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
       <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>

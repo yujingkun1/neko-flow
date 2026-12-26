@@ -1,17 +1,32 @@
 import { AppState, createInitialState } from './domain';
 
-const STORAGE_KEY = 'neko-flow/state/v1';
+const STORAGE_KEY = 'neko-flow/state/v2';
+const LEGACY_STORAGE_KEY = 'neko-flow/state/v1';
 
 const canUseStorage = (): boolean => typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 
 export const loadState = (): AppState => {
   if (!canUseStorage()) return createInitialState();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as AppState;
-    if (parsed.schemaVersion !== 1 || !parsed.pet || !parsed.today || !parsed.settings) return createInitialState();
-    return parsed;
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    if (!parsed.pet || !parsed.today || !parsed.settings) return createInitialState();
+    const defaults = createInitialState();
+    return {
+      ...defaults,
+      ...parsed,
+      schemaVersion: 2,
+      pet: { ...defaults.pet, ...parsed.pet },
+      today: { ...defaults.today, ...parsed.today },
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : defaults.sessions,
+      settings: {
+        ...defaults.settings,
+        ...parsed.settings,
+        activityTrackingEnabled: parsed.settings.activityTrackingEnabled ?? true,
+        ignoredApps: Array.isArray(parsed.settings.ignoredApps) ? parsed.settings.ignoredApps : [],
+      },
+    };
   } catch {
     return createInitialState();
   }
@@ -29,6 +44,7 @@ export const saveState = (state: AppState): void => {
 export const clearState = (): void => {
   if (!canUseStorage()) return;
   window.localStorage.removeItem(STORAGE_KEY);
+  window.localStorage.removeItem(LEGACY_STORAGE_KEY);
 };
 
 

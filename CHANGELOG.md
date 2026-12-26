@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · Private Activity
+
+- Added a pauseable activity recorder with 15-second local sampling.
+- Added a private app blacklist that excludes matching apps from usage totals and the timeline.
+- Added real activity timeline blocks with adjacent samples merged by app.
+- Added v1 to v2 local state migration tests.
+
 ## 0.3.2 · Desktop foundation
 
 - Pinned the Tauri toolchain to a Rust 1.91-compatible dependency graph.
