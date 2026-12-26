@@ -19,14 +19,16 @@ import {
   Zap,
   X,
 } from 'lucide-react';
-import { createActivitySampler } from './core/activity';
-import { loadFlowHistory, recordFlowSnapshot, type DailyFlowSnapshot } from './core/analytics';
+import { createActivitySampler, type ActivitySample } from './core/activity';
+import { decryptBackup, encryptBackup, loadFlowHistory, recordFlowSnapshot, saveAutomaticBackup, type DailyFlowSnapshot, type EncryptedBackup } from './core/analytics';
 import {
   addFocusProgress,
   applyActivityAggregate,
   applyExternalUsageSummary,
   AppState,
+  calculateActivityScores,
   createInitialState,
+  EMPTY_ACTIVITY_METRICS,
   feedPet,
   formatDuration,
   getDateKey,
@@ -68,6 +70,45 @@ import { TaskReminderPanel } from './components/TaskReminderPanel';
 
 function formatDayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
+}
+
+function mergeSampleCounters(state: AppState, sample: Pick<ActivitySample, 'appName' | 'timestamp' | 'inputEvents' | 'mouseEvents'>): AppState {
+  const metrics = state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS;
+  return {
+    ...state,
+    today: {
+      ...state.today,
+      activityMetrics: {
+        ...metrics,
+        inputEvents: metrics.inputEvents + Math.max(0, Math.round(sample.inputEvents)),
+        mouseEvents: metrics.mouseEvents + Math.max(0, Math.round(sample.mouseEvents)),
+        lastAppName: sample.appName,
+        lastSampledAt: sample.timestamp,
+      },
+    },
+  };
+}
+
+function recordIdleSample(state: AppState, sample: ActivitySample): AppState {
+  const metrics = state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS;
+  const switchCount = metrics.lastAppName && metrics.lastAppName.toLowerCase() !== sample.appName.toLowerCase() ? 1 : 0;
+  return {
+    ...state,
+    today: {
+      ...state.today,
+      distractionSeconds: state.today.distractionSeconds + 15,
+      activityMetrics: {
+        ...metrics,
+        inputEvents: metrics.inputEvents + Math.max(0, Math.round(sample.inputEvents)),
+        mouseEvents: metrics.mouseEvents + Math.max(0, Math.round(sample.mouseEvents)),
+        appSwitches: metrics.appSwitches + switchCount,
+        idleSeconds: metrics.idleSeconds + 15,
+        sampleCount: metrics.sampleCount + 1,
+        lastAppName: sample.appName,
+        lastSampledAt: sample.timestamp,
+      },
+    },
+  };
 }
 
 function App() {
@@ -127,6 +168,7 @@ function App() {
 
   useEffect(() => {
     saveState(state);
+    saveAutomaticBackup(state);
     setFlowHistory(recordFlowSnapshot(state));
   }, [state]);
 
@@ -185,8 +227,14 @@ function App() {
         setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
       }
       if (sample.isActive && settings.activityTrackingEnabled && !isIgnored) {
+        const sampledAt = new Date(sample.timestamp);
+        const signal = {
+          inputEvents: sample.inputEvents,
+          mouseEvents: sample.mouseEvents,
+          idleSeconds: Math.min(15, Math.max(0, sample.idleSeconds)),
+          sampledAt: sample.timestamp,
+        };
         if (sample.isDesktopShell) {
-          const sampledAt = new Date(sample.timestamp);
           void persistActivitySample({
             dateKey: getDateKey(sampledAt),
             sampledAt: sample.timestamp,
@@ -196,13 +244,13 @@ function App() {
             active: true,
           }).then((snapshot) => {
             if (snapshot) {
-              setState((current) => applyActivityAggregate(current, snapshot));
+              setState((current) => mergeSampleCounters(applyActivityAggregate(current, snapshot), sample));
             } else {
-              setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt));
+              setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
             }
           });
         } else {
-          setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', new Date(sample.timestamp)));
+          setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
         }
       } else if (sample.isDesktopShell && !sample.isActive && settings.activityTrackingEnabled) {
         const sampledAt = new Date(sample.timestamp);
@@ -214,7 +262,8 @@ function App() {
           seconds: 15,
           active: false,
         }).then((snapshot) => {
-          if (snapshot) setState((current) => applyActivityAggregate(current, snapshot));
+          if (snapshot) setState((current) => mergeSampleCounters(applyActivityAggregate(current, snapshot), sample));
+          else setState((current) => recordIdleSample(current, sample));
         });
       }
     });
@@ -230,6 +279,7 @@ function App() {
 
   const focusMinutes = Math.round(state.today.focusSeconds / 60);
   const petMood = useMemo(() => setPetMoodFromState(state).pet.mood, [state]);
+  const activityScores = useMemo(() => calculateActivityScores(state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS), [state.today.activityMetrics]);
   const dateLabel = formatDayLabel();
 
   const persistFocus = (next: SharedFocusRuntime) => {
@@ -466,6 +516,38 @@ function App() {
     });
   };
 
+  const downloadEncryptedBackup = async () => {
+    const passphrase = typeof window === 'undefined' ? '' : window.prompt('为加密备份设置密码（请妥善保存）') ?? '';
+    if (!passphrase) return;
+    try {
+      const backup = await encryptBackup(state, passphrase);
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `neko-flow-${state.today.dateKey}.encrypted.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setToast('加密备份已导出');
+    } catch {
+      setToast('当前环境无法完成加密备份');
+    }
+  };
+
+  const restoreEncryptedBackup = async (file: File) => {
+    const passphrase = typeof window === 'undefined' ? '' : window.prompt('输入加密备份密码') ?? '';
+    if (!passphrase) return;
+    try {
+      const backup = JSON.parse(await file.text()) as EncryptedBackup;
+      const restored = await decryptBackup(backup, passphrase);
+      if (!restored?.pet || !restored?.today || !restored?.settings) throw new Error('invalid backup');
+      setState(restored);
+      setToast('加密备份已恢复');
+    } catch {
+      setToast('密码错误或备份文件无效');
+    }
+  };
+
   const handlePetUpload = (file: File) => {
     if (!file.type.startsWith('image/')) {
       setToast('请选择图片文件');
@@ -514,20 +596,20 @@ function App() {
         <UsageBars items={state.today.appUsage} onOpenTimeline={() => setActiveView('timeline')} />
         <PetRoom pet={{ ...state.pet, mood: petMood }} onFeed={handleFeed} onOpenPet={() => setActiveView('pet')} compact />
       </div>
-      <TimelinePanel blocks={state.today.timeline} onOpen={() => setActiveView('timeline')} compact />
+      <TimelinePanel blocks={state.today.timeline} appUsage={state.today.appUsage} activityMetrics={state.today.activityMetrics} onOpen={() => setActiveView('timeline')} compact />
     </>
   );
 
   const renderTimeline = () => (
     <div className="view-stack">
       <div className="page-intro"><div><span className="section-kicker">DIGITAL TRACE</span><h2>你的时间，留下了什么？</h2><p>把一天切成可以看懂的片段，找回真正投入的时刻。</p></div><div className="intro-pill"><ShieldCheck size={15} /> 隐私模式已开启</div></div>
-      <TimelinePanel blocks={state.today.timeline} onOpen={() => undefined} />
+      <TimelinePanel blocks={state.today.timeline} appUsage={state.today.appUsage} activityMetrics={state.today.activityMetrics} onOpen={() => undefined} />
       <div className="content-grid content-grid-main">
         <UsageBars items={state.today.appUsage} onOpenTimeline={() => undefined} />
         <section className="panel activity-score-panel">
           <div className="panel-heading"><div><span className="section-kicker">FLOW INDEX</span><h3>心流构成</h3></div><MoreHorizontal size={18} /></div>
-          <div className="score-ring"><div><strong>{state.today.inputScore}</strong><span>/100</span></div></div>
-          <div className="score-notes"><div><Keyboard size={15} /><span>输入节奏</span><b>88</b></div><div><MousePointer2 size={15} /><span>鼠标移动</span><b>76</b></div><div><PauseCircle size={15} /><span>中断频率</span><b>82</b></div></div>
+          <div className="score-ring" style={{ background: `conic-gradient(var(--coral) 0 ${state.today.inputScore}%, #e6e0d8 ${state.today.inputScore}% 100%)` }}><div><strong>{state.today.inputScore}</strong><span>/100</span></div></div>
+          <div className="score-notes"><div><Keyboard size={15} /><span>输入节奏</span><b>{activityScores.input}</b></div><div><MousePointer2 size={15} /><span>鼠标移动</span><b>{activityScores.mouse}</b></div><div><PauseCircle size={15} /><span>切换稳定度</span><b>{activityScores.switching}</b></div><div><TimerReset size={15} /><span>空闲控制</span><b>{activityScores.idle}</b></div></div>
         </section>
       </div>
       <FlowTrend history={flowHistory} />
@@ -574,7 +656,7 @@ function App() {
       </section>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
       {mobileCapabilities && <section className="panel native-capability-panel"><div className="platform-heading"><div><span className="section-kicker">NATIVE BRIDGE</span><h3>原生能力</h3></div><span className={`platform-chip ${mobileCapabilities.usagePermissionGranted ? '' : 'is-warn'}`}><span className="status-dot" /> {mobileCapabilities.platform}</span></div><div className="native-capability-copy"><p>{mobileCapabilities.message ?? (mobileCapabilities.canReadAppUsage ? '可以读取本机应用时长，并与好友状态保持同步。' : '当前保留在线状态和本机前后台能力。')}</p>{mobileCapabilities.canRequestUsagePermission && !mobileCapabilities.usagePermissionGranted && <button type="button" className="outline-action" onClick={requestUsageAccess}>打开使用情况授权</button>}</div><div className="native-capability-grid"><span>应用时长 <b>{mobileCapabilities.canReadAppUsage ? '可用' : '待授权'}</b></span><span>在线状态 <b>{mobileCapabilities.canReportPresence ? '可用' : '不可用'}</b></span><span>活跃应用 <b>{mobileCapabilities.canReadActiveApp ? '可用' : '受限'}</b></span></div></section>}
-      <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
+      <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="outline-action" onClick={() => void downloadEncryptedBackup()}><LockKeyhole size={14} /> 导出加密备份</button><label className="outline-action backup-import-action"><Download size={14} /> 恢复加密备份<input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreEncryptedBackup(file); event.currentTarget.value = ''; }} /></label><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>
   );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addFocusProgress, applyExternalUsageSummary, calculateFlowIndex, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
+import { addFocusProgress, applyExternalUsageSummary, calculateActivityScores, calculateFlowIndex, createInitialState, EMPTY_ACTIVITY_METRICS, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
 
 describe('Neko Flow domain rules', () => {
   it('formats durations for the dashboard', () => {
@@ -68,6 +68,39 @@ it('records a local activity sample without exposing window titles', () => {
   expect(cursor?.minutes).toBe(128.5);
   expect(result.today.activeSeconds).toBe(initial.today.activeSeconds + 30);
   expect(result.today.timeline.at(-1)?.label).toBe('Cursor');
+});
+
+it('aggregates keyboard, mouse, app switches, and idle time from samples', () => {
+  const initial = {
+    ...createInitialState(),
+    today: {
+      ...createInitialState().today,
+      activityMetrics: EMPTY_ACTIVITY_METRICS,
+    },
+  };
+  const first = recordActivity(initial, 'Cursor', 15, true, new Date('2026-12-26T18:30:00+08:00'), {
+    inputEvents: 12,
+    mouseEvents: 24,
+    idleSeconds: 2,
+    sampledAt: '2026-12-26T10:30:00.000Z',
+  });
+  const second = recordActivity(first, 'Figma', 15, true, new Date('2026-12-26T18:30:15+08:00'), {
+    inputEvents: 5,
+    mouseEvents: 9,
+    idleSeconds: 1,
+    sampledAt: '2026-12-26T10:30:15.000Z',
+  });
+  expect(second.today.activityMetrics).toMatchObject({
+    inputEvents: 17,
+    mouseEvents: 33,
+    appSwitches: 1,
+    idleSeconds: 3,
+    activeSeconds: 30,
+    sampleCount: 2,
+    lastAppName: 'Figma',
+  });
+  expect(calculateActivityScores(second.today.activityMetrics).input).toBeGreaterThan(0);
+  expect(calculateActivityScores(second.today.activityMetrics).mouse).toBeGreaterThan(0);
 });
 
 it('keeps non-latin app ids distinct', () => {

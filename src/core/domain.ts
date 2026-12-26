@@ -39,6 +39,17 @@ export interface FocusSession {
   mode: 'focus' | 'break';
 }
 
+export interface ActivityMetrics {
+  inputEvents: number;
+  mouseEvents: number;
+  appSwitches: number;
+  idleSeconds: number;
+  activeSeconds: number;
+  sampleCount: number;
+  lastAppName?: string;
+  lastSampledAt?: string;
+}
+
 export interface TaskReminder {
   id: string;
   title: string;
@@ -77,6 +88,7 @@ export interface DayStats {
   distractionSeconds: number;
   sessionsCompleted: number;
   inputScore: number;
+  activityMetrics: ActivityMetrics;
   appUsage: AppUsage[];
   timeline: TimelineBlock[];
 }
@@ -87,6 +99,7 @@ export interface ActivityAggregate {
   idleSeconds: number;
   appUsage: AppUsage[];
   timeline: TimelineBlock[];
+  activityMetrics?: Partial<ActivityMetrics>;
 }
 
 export interface ExternalUsageEntry {
@@ -130,6 +143,15 @@ export const DEFAULT_TIMELINE: TimelineBlock[] = [
   { startHour: 16.35, endHour: 17.2, label: 'Neko Flow', category: '开发', color: '#f36b4d' },
 ];
 
+export const EMPTY_ACTIVITY_METRICS: ActivityMetrics = {
+  inputEvents: 0,
+  mouseEvents: 0,
+  appSwitches: 0,
+  idleSeconds: 0,
+  activeSeconds: 0,
+  sampleCount: 0,
+};
+
 export const getDateKey = (date = new Date()): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -158,6 +180,15 @@ export const createInitialState = (date = new Date()): AppState => ({
     distractionSeconds: 42 * 60,
     sessionsCompleted: 4,
     inputScore: 82,
+    activityMetrics: {
+      inputEvents: 1260,
+      mouseEvents: 2480,
+      appSwitches: 18,
+      idleSeconds: 42 * 60,
+      activeSeconds: 5 * 3600 + 18 * 60,
+      sampleCount: 1240,
+      lastAppName: 'Cursor',
+    },
     appUsage: DEFAULT_APP_USAGE,
     timeline: DEFAULT_TIMELINE,
   },
@@ -224,6 +255,29 @@ export const calculateFlowIndex = (stats: Pick<DayStats, 'focusSeconds' | 'activ
   return Math.max(0, Math.min(100, Math.round(focusRatio * 62 + (1 - interruptionRatio) * 26 + sessionBonus)));
 };
 
+export const calculateActivityScores = (metrics: ActivityMetrics): { input: number; mouse: number; switching: number; idle: number } => {
+  const activeMinutes = Math.max(1, metrics.activeSeconds / 60);
+  const inputRate = metrics.inputEvents / activeMinutes;
+  const mouseRate = metrics.mouseEvents / activeMinutes;
+  const input = Math.max(0, Math.min(100, Math.round((inputRate / 12) * 100)));
+  const mouse = Math.max(0, Math.min(100, Math.round((mouseRate / 24) * 100)));
+  const switching = Math.max(0, Math.min(100, Math.round(100 - (metrics.appSwitches / Math.max(1, activeMinutes)) * 12)));
+  const idle = Math.max(0, Math.min(100, Math.round(100 - (metrics.idleSeconds / Math.max(1, metrics.activeSeconds + metrics.idleSeconds)) * 100)));
+  return { input, mouse, switching, idle };
+};
+
+export const mergeActivityMetrics = (current: ActivityMetrics | undefined, next: Partial<ActivityMetrics>): ActivityMetrics => ({
+  ...EMPTY_ACTIVITY_METRICS,
+  ...(current ?? {}),
+  ...next,
+  inputEvents: Math.max(0, Math.round(next.inputEvents ?? current?.inputEvents ?? 0)),
+  mouseEvents: Math.max(0, Math.round(next.mouseEvents ?? current?.mouseEvents ?? 0)),
+  appSwitches: Math.max(0, Math.round(next.appSwitches ?? current?.appSwitches ?? 0)),
+  idleSeconds: Math.max(0, Math.round(next.idleSeconds ?? current?.idleSeconds ?? 0)),
+  activeSeconds: Math.max(0, Math.round(next.activeSeconds ?? current?.activeSeconds ?? 0)),
+  sampleCount: Math.max(0, Math.round(next.sampleCount ?? current?.sampleCount ?? 0)),
+});
+
 const appendJournal = (journal: PetJournalEntry[], entry: Omit<PetJournalEntry, 'id'>): PetJournalEntry[] => [
   ...journal,
   { ...entry, id: `journal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
@@ -269,7 +323,14 @@ const mergeTimelineBlock = (timeline: TimelineBlock[], appName: string, category
   return [...nextTimeline, { startHour, endHour, label: appName, category, color }].slice(-32);
 };
 
-export const recordActivity = (state: AppState, appName: string, seconds = 15, includeActiveTime = true, now = new Date()): AppState => {
+export interface ActivitySignal {
+  inputEvents?: number;
+  mouseEvents?: number;
+  idleSeconds?: number;
+  sampledAt?: string;
+}
+
+export const recordActivity = (state: AppState, appName: string, seconds = 15, includeActiveTime = true, now = new Date(), signal: ActivitySignal = {}): AppState => {
   const safeSeconds = Math.max(0, Math.round(seconds));
   if (safeSeconds === 0 || !appName) return state;
   const ignoredApps = state.settings.ignoredApps ?? [];
@@ -283,9 +344,23 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
   const appUsage = existing
     ? state.today.appUsage.map((item) => item.id === existing.id ? { ...item, minutes: item.minutes + minutes } : item)
     : [{ id: appId, name: appName, category, minutes, color: colorForCategory[category], glyph: glyphForApp(appName), trend: 0 }, ...state.today.appUsage];
+  const previousMetrics = state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS;
+  const sampledIdleSeconds = Math.min(safeSeconds, Math.max(0, Math.round(signal.idleSeconds ?? 0)));
+  const nextMetrics = mergeActivityMetrics(previousMetrics, {
+    inputEvents: previousMetrics.inputEvents + Math.max(0, Math.round(signal.inputEvents ?? 0)),
+    mouseEvents: previousMetrics.mouseEvents + Math.max(0, Math.round(signal.mouseEvents ?? 0)),
+    appSwitches: previousMetrics.appSwitches + (previousMetrics.lastAppName && previousMetrics.lastAppName.toLowerCase() !== appName.toLowerCase() ? 1 : 0),
+    idleSeconds: previousMetrics.idleSeconds + sampledIdleSeconds,
+    activeSeconds: previousMetrics.activeSeconds + safeSeconds,
+    sampleCount: previousMetrics.sampleCount + 1,
+    lastAppName: appName,
+    lastSampledAt: signal.sampledAt ?? now.toISOString(),
+  });
   const nextToday = {
     ...state.today,
+    activityMetrics: nextMetrics,
     activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
+    distractionSeconds: state.today.distractionSeconds + sampledIdleSeconds,
     appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
     timeline: mergeTimelineBlock(state.today.timeline, appName, category, colorForCategory[category], now, safeSeconds),
   };
@@ -297,10 +372,21 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
 
 export const applyActivityAggregate = (state: AppState, aggregate: ActivityAggregate): AppState => {
   if (!aggregate.hasData) return state;
+  const timelineSwitches = Math.max(0, aggregate.timeline.length - 1);
+  const existingMetrics = state.today.activityMetrics ?? EMPTY_ACTIVITY_METRICS;
+  const aggregateMetrics = aggregate.activityMetrics ?? {};
   const nextToday = {
     ...state.today,
     activeSeconds: Math.max(0, Math.round(aggregate.activeSeconds)),
     distractionSeconds: Math.max(0, Math.round(aggregate.idleSeconds)),
+    activityMetrics: mergeActivityMetrics(existingMetrics, {
+      ...aggregateMetrics,
+      activeSeconds: aggregateMetrics.activeSeconds ?? aggregate.activeSeconds,
+      idleSeconds: aggregateMetrics.idleSeconds ?? aggregate.idleSeconds,
+      appSwitches: aggregateMetrics.appSwitches ?? timelineSwitches,
+      sampleCount: aggregateMetrics.sampleCount ?? aggregate.timeline.length,
+      lastAppName: aggregate.timeline.at(-1)?.label ?? existingMetrics.lastAppName,
+    }),
     appUsage: aggregate.appUsage,
     timeline: aggregate.timeline,
   };
@@ -333,6 +419,11 @@ export const applyExternalUsageSummary = (state: AppState, entries: ExternalUsag
   const nextToday = {
     ...state.today,
     activeSeconds: appUsage.reduce((total, item) => total + item.minutes * 60, 0),
+    activityMetrics: mergeActivityMetrics(state.today.activityMetrics, {
+      activeSeconds: appUsage.reduce((total, item) => total + item.minutes * 60, 0),
+      sampleCount: appUsage.length,
+      lastAppName: appUsage[0]?.name,
+    }),
     appUsage,
   };
   return {
