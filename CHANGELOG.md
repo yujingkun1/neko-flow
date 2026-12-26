@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6 · Companion consistency
+
+- Companion-window sessions now use the same focus reward pipeline as the dashboard.
+- Completing from the companion updates pet experience, coins, session history, and daily totals together.
+
 ## 0.4.5 · Pet progression
 
 - Fixed long focus sessions so experience can advance through multiple levels in one reward.

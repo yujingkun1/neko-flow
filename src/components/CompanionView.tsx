@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, Pause, Play, X } from 'lucide-react';
 import { formatTimer, loadState, saveState } from '../core/companionState';
+import { addFocusProgress } from '../core/domain';
 import { PixelPet } from './PixelPet';
 
 export function CompanionView() {
@@ -28,7 +29,7 @@ export function CompanionView() {
   const toggleRunning = () => setRunning((current) => !current);
   const finishQuickSession = () => {
     if (elapsed > 0) {
-      const next = { ...state, today: { ...state.today, focusSeconds: state.today.focusSeconds + elapsed, activeSeconds: state.today.activeSeconds + elapsed } };
+      const next = addFocusProgress(state, elapsed);
       saveState(next);
       setState(next);
     }
