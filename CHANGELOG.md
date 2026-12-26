@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 · Desktop foundation
+
+- Pinned the Tauri toolchain to a Rust 1.91-compatible dependency graph.
+- Added a pixel cat application icon for desktop bundles.
+- Added local JSON export from Settings.
+
 ## 0.3.1 · Companion Window
 
 - Added a standalone companion view with its own focus controls.
