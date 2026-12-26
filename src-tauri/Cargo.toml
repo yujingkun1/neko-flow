@@ -1,6 +1,6 @@
 [package]
 name = "neko-flow"
-version = "0.4.0"
+version = "0.4.3"
 description = "A privacy-first focus companion with a living pixel pet"
 authors = ["Jingkun Yu"]
 edition = "2021"

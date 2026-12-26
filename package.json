@@ -1,7 +1,7 @@
 {
   "name": "neko-flow",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.3",
   "description": "A privacy-first cross-platform focus companion with a living pixel pet.",
   "type": "module",
   "scripts": {

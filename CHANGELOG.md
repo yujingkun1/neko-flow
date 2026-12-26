@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 · Release metadata
+
+- Aligned package, Tauri manifest, and app bundle versions for the current public release.
+
 ## 0.4.2 · Native window probes
 
 - Improved Windows foreground app detection with the user32 foreground window API.
