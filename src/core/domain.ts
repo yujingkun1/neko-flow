@@ -247,12 +247,16 @@ export const formatTimer = (totalSeconds: number): string => {
 
 export const xpForNextLevel = (level: number): number => 250 + Math.max(0, level - 1) * 75;
 
-export const calculateFlowIndex = (stats: Pick<DayStats, 'focusSeconds' | 'activeSeconds' | 'distractionSeconds' | 'sessionsCompleted'>): number => {
+export const calculateFlowIndex = (stats: Pick<DayStats, 'focusSeconds' | 'activeSeconds' | 'distractionSeconds' | 'sessionsCompleted'> & { activityMetrics?: ActivityMetrics }): number => {
   const active = Math.max(1, stats.activeSeconds);
   const focusRatio = Math.min(1, stats.focusSeconds / active);
   const interruptionRatio = Math.min(1, stats.distractionSeconds / Math.max(active + stats.distractionSeconds, 1));
   const sessionBonus = Math.min(12, stats.sessionsCompleted * 2);
-  return Math.max(0, Math.min(100, Math.round(focusRatio * 62 + (1 - interruptionRatio) * 26 + sessionBonus)));
+  const baseScore = focusRatio * 62 + (1 - interruptionRatio) * 26 + sessionBonus;
+  if (!stats.activityMetrics) return Math.max(0, Math.min(100, Math.round(baseScore)));
+  const signal = calculateActivityScores(stats.activityMetrics);
+  const signalScore = (signal.input + signal.mouse + signal.switching + signal.idle) / 4;
+  return Math.max(0, Math.min(100, Math.round(baseScore * 0.78 + signalScore * 0.22)));
 };
 
 export const calculateActivityScores = (metrics: ActivityMetrics): { input: number; mouse: number; switching: number; idle: number } => {

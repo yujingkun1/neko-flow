@@ -17,7 +17,7 @@ import {
   type SharedFocusRuntime,
 } from '../core/focusRuntime';
 import { closeCompanionWindow, getMousePosition, isTauri, openDashboardWindow, type MousePositionSnapshot } from '../platform/runtime';
-import { getFriends, loadSocialToken, sendInteraction, socialApiConfigured, type SocialUser } from '../social/api';
+import { getFriends, loadSocialToken, openSocialEventStream, sendInteraction, socialApiConfigured, type SocialUser } from '../social/api';
 import { PixelPet } from './PixelPet';
 import { getDueTaskReminders, markTaskReminderNotified } from '../core/reminders';
 
@@ -300,6 +300,22 @@ export function CompanionView() {
     if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
     bubbleTimerRef.current = window.setTimeout(() => setPetBubble(undefined), 4_200);
   };
+
+  useEffect(() => {
+    if (!socialApiConfigured || !loadSocialToken()) return undefined;
+    const controller = new AbortController();
+    void openSocialEventStream((event, payload) => {
+      if (event !== 'interaction') return;
+      const interaction = payload as { type?: string; from?: { displayName?: string } };
+      const sender = interaction.from?.displayName ?? '好友';
+      const action = interaction.type === 'gift' ? '送来了一条小鱼干' : interaction.type === 'poke' ? '邀请你一起玩耍' : interaction.type === 'wave' ? '向你挥了挥小爪子' : '送来了一句加油';
+      const message = `${sender} ${action}`;
+      setPetMessage(message);
+      showPetBubble(message);
+      pulsePet();
+    }, controller.signal).catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => () => {
     if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);

@@ -237,7 +237,8 @@ export const encryptBackup = async (state: AppState, passphrase: string): Promis
   const iterations = 120_000;
   const material = await subtle.importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
   const key = await subtle.deriveKey({ name: 'PBKDF2', salt: toBufferSource(salt), iterations, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-  const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv: toBufferSource(iv) }, key, encoder.encode(JSON.stringify(state)));
+  const payload = { state, achievementHistory: loadAchievementHistory() };
+  const ciphertext = await subtle.encrypt({ name: 'AES-GCM', iv: toBufferSource(iv) }, key, encoder.encode(JSON.stringify(payload)));
   return { version: 1, algorithm: 'AES-GCM', kdf: 'PBKDF2-SHA-256', iterations, salt: encodeBase64(salt), iv: encodeBase64(iv), ciphertext: encodeBase64(new Uint8Array(ciphertext)) };
 };
 
@@ -250,5 +251,12 @@ export const decryptBackup = async (backup: EncryptedBackup, passphrase: string)
   const iv = decodeBase64(backup.iv);
   const key = await subtle.deriveKey({ name: 'PBKDF2', salt: toBufferSource(salt), iterations: backup.iterations, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   const plain = await subtle.decrypt({ name: 'AES-GCM', iv: toBufferSource(iv) }, key, toBufferSource(decodeBase64(backup.ciphertext)));
-  return JSON.parse(decoder.decode(plain)) as AppState;
+  const payload = JSON.parse(decoder.decode(plain)) as AppState | { state: AppState; achievementHistory?: Record<string, string> };
+  if ('state' in payload && payload.state?.pet) {
+    if (payload.achievementHistory && canUseStorage()) {
+      try { window.localStorage.setItem(ACHIEVEMENT_HISTORY_KEY, JSON.stringify(payload.achievementHistory)); } catch { /* best effort */ }
+    }
+    return payload.state;
+  }
+  return payload as AppState;
 };
