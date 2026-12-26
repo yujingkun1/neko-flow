@@ -1,0 +1,217 @@
+export type ViewKey = 'overview' | 'timeline' | 'pet' | 'settings';
+export type SessionStatus = 'idle' | 'running' | 'paused' | 'finished';
+export type PetMood = 'content' | 'focused' | 'sleepy' | 'hungry' | 'proud';
+export type UsageCategory = '开发' | '设计' | '沟通' | '阅读' | '娱乐';
+
+export interface AppUsage {
+  id: string;
+  name: string;
+  category: UsageCategory;
+  minutes: number;
+  color: string;
+  glyph: string;
+  trend: number;
+}
+
+export interface TimelineBlock {
+  startHour: number;
+  endHour: number;
+  label: string;
+  category: UsageCategory;
+  color: string;
+}
+
+export interface FocusSession {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  durationSeconds: number;
+  mode: 'focus' | 'break';
+}
+
+export interface PetState {
+  name: string;
+  level: number;
+  experience: number;
+  coins: number;
+  hunger: number;
+  affection: number;
+  energy: number;
+  mood: PetMood;
+  streak: number;
+  lastFedAt?: string;
+}
+
+export interface DayStats {
+  dateKey: string;
+  focusSeconds: number;
+  activeSeconds: number;
+  distractionSeconds: number;
+  sessionsCompleted: number;
+  inputScore: number;
+  appUsage: AppUsage[];
+  timeline: TimelineBlock[];
+}
+
+export interface AppSettings {
+  language: 'zh-CN' | 'en-US';
+  autoStart: boolean;
+  privacyMode: boolean;
+  showOverlay: boolean;
+  soundEnabled: boolean;
+}
+
+export interface AppState {
+  schemaVersion: 1;
+  pet: PetState;
+  today: DayStats;
+  sessions: FocusSession[];
+  settings: AppSettings;
+}
+
+export const DEFAULT_APP_USAGE: AppUsage[] = [
+  { id: 'cursor', name: 'Cursor', category: '开发', minutes: 128, color: '#f36b4d', glyph: '⌘', trend: 18 },
+  { id: 'figma', name: 'Figma', category: '设计', minutes: 74, color: '#c69c6d', glyph: '✦', trend: 8 },
+  { id: 'notion', name: 'Notion', category: '阅读', minutes: 48, color: '#99a58a', glyph: 'N', trend: -4 },
+  { id: 'music', name: 'Music', category: '娱乐', minutes: 33, color: '#c48394', glyph: '◖', trend: 12 },
+  { id: 'wechat', name: '微信', category: '沟通', minutes: 29, color: '#6f9e8b', glyph: '◎', trend: -11 },
+];
+
+export const DEFAULT_TIMELINE: TimelineBlock[] = [
+  { startHour: 9.25, endHour: 10.8, label: '产品拆解', category: '阅读', color: '#99a58a' },
+  { startHour: 11.1, endHour: 12.75, label: 'Neko Flow', category: '开发', color: '#f36b4d' },
+  { startHour: 14.0, endHour: 15.25, label: '交互设计', category: '设计', color: '#c69c6d' },
+  { startHour: 15.5, endHour: 16.1, label: '同步会议', category: '沟通', color: '#6f9e8b' },
+  { startHour: 16.35, endHour: 17.2, label: 'Neko Flow', category: '开发', color: '#f36b4d' },
+];
+
+export const getDateKey = (date = new Date()): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const createInitialState = (date = new Date()): AppState => ({
+  schemaVersion: 1,
+  pet: {
+    name: 'Mochi',
+    level: 12,
+    experience: 840,
+    coins: 1280,
+    hunger: 78,
+    affection: 92,
+    energy: 68,
+    mood: 'focused',
+    streak: 6,
+  },
+  today: {
+    dateKey: getDateKey(date),
+    focusSeconds: 3 * 3600 + 42 * 60,
+    activeSeconds: 5 * 3600 + 18 * 60,
+    distractionSeconds: 42 * 60,
+    sessionsCompleted: 4,
+    inputScore: 82,
+    appUsage: DEFAULT_APP_USAGE,
+    timeline: DEFAULT_TIMELINE,
+  },
+  sessions: [
+    {
+      id: 'seed-1',
+      startedAt: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 9, 15).toISOString(),
+      endedAt: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 10, 48).toISOString(),
+      durationSeconds: 5580,
+      mode: 'focus',
+    },
+    {
+      id: 'seed-2',
+      startedAt: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 11, 6).toISOString(),
+      endedAt: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 42).toISOString(),
+      durationSeconds: 5760,
+      mode: 'focus',
+    },
+  ],
+  settings: {
+    language: 'zh-CN',
+    autoStart: true,
+    privacyMode: true,
+    showOverlay: false,
+    soundEnabled: true,
+  },
+});
+
+export const formatDuration = (totalSeconds: number): string => {
+  const safeSeconds = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  if (hours === 0) return `${minutes} 分钟`;
+  return `${hours} 小时 ${String(minutes).padStart(2, '0')} 分钟`;
+};
+
+export const formatTimer = (totalSeconds: number): string => {
+  const safeSeconds = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  const seconds = safeSeconds % 60;
+  if (hours > 0) return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+};
+
+export const xpForNextLevel = (level: number): number => 250 + Math.max(0, level - 1) * 75;
+
+export const addFocusProgress = (state: AppState, seconds: number, now = new Date()): AppState => {
+  const safeSeconds = Math.max(0, Math.round(seconds));
+  if (safeSeconds === 0) return state;
+  const gainedXp = Math.max(1, Math.floor(safeSeconds / 60) * 8);
+  const nextXp = state.pet.experience + gainedXp;
+  const threshold = xpForNextLevel(state.pet.level);
+  const didLevelUp = nextXp >= threshold;
+  const remainingXp = didLevelUp ? nextXp - threshold : nextXp;
+  const nextLevel = didLevelUp ? state.pet.level + 1 : state.pet.level;
+  return {
+    ...state,
+    pet: {
+      ...state.pet,
+      level: nextLevel,
+      experience: remainingXp,
+      coins: state.pet.coins + Math.max(1, Math.floor(safeSeconds / 300)),
+      energy: Math.max(0, state.pet.energy - Math.floor(safeSeconds / 900)),
+      hunger: Math.max(0, state.pet.hunger - Math.floor(safeSeconds / 1200)),
+      mood: didLevelUp ? 'proud' : 'focused',
+    },
+    today: {
+      ...state.today,
+      focusSeconds: state.today.focusSeconds + safeSeconds,
+      activeSeconds: state.today.activeSeconds + safeSeconds,
+      sessionsCompleted: state.today.sessionsCompleted + 1,
+      inputScore: Math.min(100, state.today.inputScore + 1),
+    },
+    sessions: [
+      ...state.sessions,
+      {
+        id: `focus-${now.getTime()}`,
+        startedAt: new Date(now.getTime() - safeSeconds * 1000).toISOString(),
+        endedAt: now.toISOString(),
+        durationSeconds: safeSeconds,
+        mode: 'focus',
+      },
+    ],
+  };
+};
+
+export const feedPet = (state: AppState, now = new Date()): AppState => ({
+  ...state,
+  pet: {
+    ...state.pet,
+    hunger: Math.min(100, state.pet.hunger + 24),
+    affection: Math.min(100, state.pet.affection + 4),
+    mood: 'content',
+    coins: Math.max(0, state.pet.coins - 12),
+    lastFedAt: now.toISOString(),
+  },
+});
+
+export const setPetMoodFromState = (state: AppState): AppState => {
+  const mood: PetMood = state.pet.hunger < 30 ? 'hungry' : state.pet.energy < 25 ? 'sleepy' : state.pet.mood;
+  return mood === state.pet.mood ? state : { ...state, pet: { ...state.pet, mood } };
+};

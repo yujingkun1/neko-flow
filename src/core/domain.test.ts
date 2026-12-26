@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { addFocusProgress, createInitialState, feedPet, formatDuration, formatTimer, xpForNextLevel } from './domain';
+
+describe('Neko Flow domain rules', () => {
+  it('formats durations for the dashboard', () => {
+    expect(formatDuration(0)).toBe('0 分钟');
+    expect(formatDuration(3720)).toBe('1 小时 02 分钟');
+    expect(formatTimer(65)).toBe('01:05');
+    expect(formatTimer(3665)).toBe('01:01:05');
+  });
+
+  it('adds focus time, experience, coins, and a session together', () => {
+    const initial = createInitialState(new Date('2026-12-26T09:00:00+08:00'));
+    const result = addFocusProgress(initial, 25 * 60, new Date('2026-12-26T10:00:00+08:00'));
+    expect(result.today.focusSeconds).toBe(initial.today.focusSeconds + 25 * 60);
+    expect(result.today.sessionsCompleted).toBe(initial.today.sessionsCompleted + 1);
+    expect(result.pet.experience).toBe(initial.pet.experience + 200);
+    expect(result.pet.coins).toBe(initial.pet.coins + 5);
+    expect(result.sessions.at(-1)?.durationSeconds).toBe(25 * 60);
+  });
+
+  it('levels the pet when experience crosses the threshold', () => {
+    const initial = createInitialState();
+    const almostReady = { ...initial, pet: { ...initial.pet, experience: xpForNextLevel(initial.pet.level) - 8 } };
+    const result = addFocusProgress(almostReady, 60, new Date());
+    expect(result.pet.level).toBe(initial.pet.level + 1);
+    expect(result.pet.experience).toBe(0);
+    expect(result.pet.mood).toBe('proud');
+  });
+
+  it('feeds only the pet state and keeps the data local', () => {
+    const initial = createInitialState();
+    const result = feedPet(initial, new Date('2026-12-26T10:00:00+08:00'));
+    expect(result.pet.hunger).toBe(initial.pet.hunger + 22);
+    expect(result.pet.affection).toBe(initial.pet.affection + 4);
+    expect(result.pet.coins).toBe(initial.pet.coins - 12);
+    expect(result.today).toEqual(initial.today);
+  });
+});

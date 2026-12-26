@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  Check,
+  Cloud,
+  Coffee,
+  Keyboard,
+  LockKeyhole,
+  Monitor,
+  MoreHorizontal,
+  MousePointer2,
+  PauseCircle,
+  Search,
+  ShieldCheck,
+  TimerReset,
+  Zap,
+} from 'lucide-react';
+import { createActivitySampler } from './core/activity';
+import {
+  addFocusProgress,
+  AppState,
+  createInitialState,
+  feedPet,
+  formatDuration,
+  getDateKey,
+  setPetMoodFromState,
+  ViewKey,
+} from './core/domain';
+import { loadState, saveState } from './core/storage';
+import { getPlatformSnapshot, PlatformSnapshot } from './platform/runtime';
+import { FocusCard } from './components/FocusCard';
+import { PetRoom } from './components/PetRoom';
+import { PixelPet } from './components/PixelPet';
+import { Sidebar } from './components/Sidebar';
+import { StatCard } from './components/StatCard';
+import { TimelinePanel } from './components/TimelinePanel';
+import { UsageBars } from './components/UsageBars';
+
+const FOCUS_TARGET_SECONDS = 25 * 60;
+
+type FocusStatus = 'idle' | 'running' | 'paused' | 'finished';
+
+function formatDayLabel(date = new Date()): string {
+  return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
+}
+
+function App() {
+  const [state, setState] = useState<AppState>(() => loadState());
+  const [activeView, setActiveView] = useState<ViewKey>('overview');
+  const [focusStatus, setFocusStatus] = useState<FocusStatus>('idle');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [toast, setToast] = useState<string>();
+  const [platform, setPlatform] = useState<PlatformSnapshot>();
+  const [lastActivity, setLastActivity] = useState('正在读取活动状态');
+  const sessionStartedAtRef = useRef<number | undefined>(undefined);
+  const accumulatedSecondsRef = useRef(0);
+
+  useEffect(() => {
+    const todayKey = getDateKey();
+    if (state.today.dateKey !== todayKey) {
+      const fresh = createInitialState();
+      setState({ ...fresh, pet: { ...fresh.pet, level: state.pet.level, experience: state.pet.experience, coins: state.pet.coins } });
+    }
+  }, [state.pet.coins, state.pet.experience, state.pet.level, state.today.dateKey]);
+
+  useEffect(() => {
+    saveState(state);
+  }, [state]);
+
+  useEffect(() => {
+    void getPlatformSnapshot().then(setPlatform);
+  }, []);
+
+  useEffect(() => {
+    const sampler = createActivitySampler((sample) => {
+      setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
+    });
+    sampler.start();
+    return sampler.stop;
+  }, []);
+
+  useEffect(() => {
+    if (focusStatus !== 'running') return undefined;
+    const timer = window.setInterval(() => {
+      const startedAt = sessionStartedAtRef.current ?? Date.now();
+      const nextElapsed = accumulatedSecondsRef.current + Math.floor((Date.now() - startedAt) / 1000);
+      setElapsedSeconds(nextElapsed);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [focusStatus]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timeout = window.setTimeout(() => setToast(undefined), 2600);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
+
+  const focusMinutes = Math.round(state.today.focusSeconds / 60);
+  const petMood = useMemo(() => setPetMoodFromState(state).pet.mood, [state]);
+  const dateLabel = formatDayLabel();
+
+  const startFocus = () => {
+    sessionStartedAtRef.current = Date.now();
+    accumulatedSecondsRef.current = focusStatus === 'paused' ? elapsedSeconds : 0;
+    setElapsedSeconds(accumulatedSecondsRef.current);
+    setFocusStatus('running');
+    setToast('Mochi 已经坐好，专注开始');
+  };
+
+  const pauseFocus = () => {
+    accumulatedSecondsRef.current = elapsedSeconds;
+    sessionStartedAtRef.current = undefined;
+    setFocusStatus('paused');
+    setToast('计时已暂停，随时可以继续');
+  };
+
+  const finishFocus = () => {
+    const duration = elapsedSeconds;
+    sessionStartedAtRef.current = undefined;
+    accumulatedSecondsRef.current = 0;
+    if (duration > 0) {
+      setState((current) => addFocusProgress(current, duration));
+      setToast(`完成 ${formatDuration(duration)}，Mochi 获得了新的经验`);
+    } else {
+      setToast('先开始一轮专注，再来领取经验吧');
+    }
+    setFocusStatus('finished');
+  };
+
+  const resetFocus = () => {
+    sessionStartedAtRef.current = undefined;
+    accumulatedSecondsRef.current = 0;
+    setElapsedSeconds(0);
+    setFocusStatus('idle');
+  };
+
+  const handleFeed = () => {
+    if (state.pet.coins < 12) {
+      setToast('还差一点小鱼干，完成一轮专注就能赚到');
+      return;
+    }
+    setState((current) => feedPet(current));
+    setToast('Mochi 吃饱了，亲密度上升');
+  };
+
+  const renderOverview = () => (
+    <>
+      <FocusCard
+        petName={state.pet.name}
+        mood={petMood}
+        status={focusStatus}
+        elapsedSeconds={elapsedSeconds}
+        targetSeconds={FOCUS_TARGET_SECONDS}
+        onStart={startFocus}
+        onPause={pauseFocus}
+        onFinish={finishFocus}
+        onReset={resetFocus}
+      />
+      <div className="stats-grid">
+        <StatCard label="专注时间" value={formatDuration(state.today.focusSeconds)} detail="比昨天多 18 分钟" tone="coral" trend={18} icon={TimerReset} />
+        <StatCard label="活跃时间" value={formatDuration(state.today.activeSeconds)} detail="电脑前的有效时间" tone="sage" icon={Monitor} />
+        <StatCard label="心流指数" value={`${state.today.inputScore}`} detail="输入与切换的综合评分" tone="sand" trend={8} icon={Zap} />
+        <StatCard label="连续专注" value={`${state.pet.streak} 天`} detail="保持你的节奏" tone="rose" icon={Coffee} />
+      </div>
+      <div className="content-grid content-grid-main">
+        <UsageBars items={state.today.appUsage} onOpenTimeline={() => setActiveView('timeline')} />
+        <PetRoom pet={{ ...state.pet, mood: petMood }} onFeed={handleFeed} onOpenPet={() => setActiveView('pet')} compact />
+      </div>
+      <TimelinePanel blocks={state.today.timeline} onOpen={() => setActiveView('timeline')} compact />
+    </>
+  );
+
+  const renderTimeline = () => (
+    <div className="view-stack">
+      <div className="page-intro"><div><span className="section-kicker">DIGITAL TRACE</span><h2>你的时间，留下了什么？</h2><p>把一天切成可以看懂的片段，找回真正投入的时刻。</p></div><div className="intro-pill"><ShieldCheck size={15} /> 隐私模式已开启</div></div>
+      <TimelinePanel blocks={state.today.timeline} onOpen={() => undefined} />
+      <div className="content-grid content-grid-main">
+        <UsageBars items={state.today.appUsage} onOpenTimeline={() => undefined} />
+        <section className="panel activity-score-panel">
+          <div className="panel-heading"><div><span className="section-kicker">FLOW INDEX</span><h3>心流构成</h3></div><MoreHorizontal size={18} /></div>
+          <div className="score-ring"><div><strong>{state.today.inputScore}</strong><span>/100</span></div></div>
+          <div className="score-notes"><div><Keyboard size={15} /><span>输入节奏</span><b>88</b></div><div><MousePointer2 size={15} /><span>鼠标移动</span><b>76</b></div><div><PauseCircle size={15} /><span>中断频率</span><b>82</b></div></div>
+        </section>
+      </div>
+    </div>
+  );
+
+  const renderPet = () => (
+    <div className="view-stack pet-view">
+      <div className="page-intro"><div><span className="section-kicker">A LITTLE LIFE</span><h2>慢慢养大你的陪伴。</h2><p>每一段专注都会变成 Mochi 的经验、能量和故事。</p></div><div className="streak-pill"><span className="streak-dot" /> 连续专注 {state.pet.streak} 天</div></div>
+      <div className="pet-view-grid">
+        <PetRoom pet={{ ...state.pet, mood: petMood }} onFeed={handleFeed} onOpenPet={() => undefined} />
+        <section className="panel pet-progress-panel">
+          <div className="panel-heading"><div><span className="section-kicker">GROWTH LOG</span><h3>成长记录</h3></div><span className="level-label">LEVEL {state.pet.level}</span></div>
+          <div className="growth-hero"><PixelPet mood={petMood} size="small" /><div><strong>今天也有好好陪伴</strong><span>还需要 {Math.max(1, 100 - Math.round((state.pet.experience / 1000) * 100))} 点经验升级</span></div></div>
+          <div className="milestone-list"><div className="milestone is-done"><span><Check size={14} /></span><div><b>第一次专注</b><small>和 Mochi 认识的第一天</small></div><em>已完成</em></div><div className="milestone is-done"><span><Check size={14} /></span><div><b>连续 3 天</b><small>把节奏变成习惯</small></div><em>已完成</em></div><div className="milestone"><span>03</span><div><b>连续 7 天</b><small>解锁窗边的盆栽家具</small></div><em>还差 1 天</em></div><div className="milestone"><span>04</span><div><b>累计专注 20 小时</b><small>解锁新的夜间动作</small></div><em>{Math.min(99, Math.round((focusMinutes / 1200) * 100))}%</em></div></div>
+        </section>
+      </div>
+    </div>
+  );
+
+  const renderSettings = () => (
+    <div className="view-stack settings-view">
+      <div className="page-intro"><div><span className="section-kicker">PREFERENCES</span><h2>把陪伴调成你的样子。</h2><p>所有数据默认留在本机，设置也会跟着你。</p></div></div>
+      <div className="settings-list">
+        <SettingRow icon={LockKeyhole} label="隐私模式" description="只保存应用名称和时长，不记录窗口标题。" checked={state.settings.privacyMode} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, privacyMode: !current.settings.privacyMode } }))} />
+        <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, autoStart: !current.settings.autoStart } }))} />
+        <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持穿透与多屏。" checked={state.settings.showOverlay} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, showOverlay: !current.settings.showOverlay } }))} />
+        <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
+      </div>
+      <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
+      <button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button>
+    </div>
+  );
+
+  const pageTitle: Record<ViewKey, string> = { overview: '晚安，Jingkun', timeline: '时间轨迹', pet: '宠物小屋', settings: '设置' };
+  const pageSubtitle: Record<ViewKey, string> = { overview: '今天也给自己留一点专注的空间。', timeline: '回看你把时间放在哪里。', pet: '专注会留下痕迹，陪伴会慢慢长大。', settings: '本地优先，简单可控。' };
+
+  return (
+    <div className="app-shell">
+      <Sidebar activeView={activeView} onChange={setActiveView} petLevel={state.pet.level} />
+      <main className="main-content">
+        <header className="topbar">
+          <div className="mobile-brand"><span className="mobile-brand-mark">N</span><span>neko<span>flow</span></span></div>
+          <div className="topbar-copy"><h1>{pageTitle[activeView]}</h1><p>{pageSubtitle[activeView]}</p></div>
+          <div className="topbar-actions"><div className="date-stamp">{dateLabel}</div><button type="button" className="round-button" aria-label="搜索"><Search size={17} /></button><button type="button" className="round-button has-notice" aria-label="通知"><Bell size={17} /><span /></button><div className="user-avatar">J</div></div>
+        </header>
+        <div className="content-wrap">{activeView === 'overview' ? renderOverview() : activeView === 'timeline' ? renderTimeline() : activeView === 'pet' ? renderPet() : renderSettings()}</div>
+      </main>
+      {toast && <div className="toast" role="status"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
+    </div>
+  );
+}
+
+interface SettingRowProps {
+  icon: typeof LockKeyhole;
+  label: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+function SettingRow({ icon: Icon, label, description, checked, onToggle }: SettingRowProps) {
+  return <div className="setting-row"><span className="setting-icon"><Icon size={18} /></span><div className="setting-copy"><b>{label}</b><span>{description}</span></div><button type="button" className={`switch ${checked ? 'is-on' : ''}`} aria-label={`${label}${checked ? '已开启' : '已关闭'}`} aria-pressed={checked} onClick={onToggle}><span /></button></div>;
+}
+
+export default App;
