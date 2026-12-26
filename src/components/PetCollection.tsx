@@ -20,24 +20,26 @@ export function PetCollection({ pet, onSelectSpecies, onUpload, onClearCustom }:
       <div className="pet-options">
         {PET_SPECIES.map((option) => {
           const selected = pet.species === option.id && !pet.customImage;
+          const unlocked = pet.level >= option.unlockLevel;
           return (
             <div
-              className={`pet-option ${selected ? 'is-selected' : ''}`}
+              className={`pet-option ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}`}
               key={option.id}
               role="button"
               tabIndex={0}
-              onClick={() => onSelectSpecies(option.id)}
+              onClick={() => { if (unlocked) onSelectSpecies(option.id); }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  onSelectSpecies(option.id);
+                  if (unlocked) onSelectSpecies(option.id);
                 }
               }}
               aria-pressed={selected}
+              aria-disabled={!unlocked}
             >
               <PixelPet mood="content" species={option.id} size="small" />
               <strong>{option.name}</strong>
-              <span>{option.description}</span>
+              <span>{unlocked ? option.description : `Lv.${option.unlockLevel} 解锁`}</span>
             </div>
           );
         })}

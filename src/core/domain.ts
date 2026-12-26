@@ -4,13 +4,13 @@ export type PetMood = 'content' | 'focused' | 'sleepy' | 'hungry' | 'proud';
 export type PetSpecies = 'mochi' | 'mimi' | 'momo' | 'yuki' | 'kumo' | 'poyo' | 'custom';
 export type UsageCategory = '开发' | '设计' | '沟通' | '阅读' | '娱乐';
 
-export const PET_SPECIES: Array<{ id: Exclude<PetSpecies, 'custom'>; name: string; description: string }> = [
-  { id: 'mochi', name: 'Mochi', description: '橘色小猫' },
-  { id: 'mimi', name: 'Mimi', description: '奶油小猫' },
-  { id: 'momo', name: 'Momo', description: '桃粉小猫' },
-  { id: 'yuki', name: 'Yuki', description: '雪色小猫' },
-  { id: 'kumo', name: 'Kumo', description: '夜色小猫' },
-  { id: 'poyo', name: 'Poyo', description: '柠檬小猫' },
+export const PET_SPECIES: Array<{ id: Exclude<PetSpecies, 'custom'>; name: string; description: string; unlockLevel: number }> = [
+  { id: 'mochi', name: 'Mochi', description: '橘色小猫', unlockLevel: 1 },
+  { id: 'mimi', name: 'Mimi', description: '奶油小猫', unlockLevel: 3 },
+  { id: 'momo', name: 'Momo', description: '桃粉小猫', unlockLevel: 5 },
+  { id: 'yuki', name: 'Yuki', description: '雪色小猫', unlockLevel: 7 },
+  { id: 'kumo', name: 'Kumo', description: '夜色小猫', unlockLevel: 9 },
+  { id: 'poyo', name: 'Poyo', description: '柠檬小猫', unlockLevel: 12 },
 ];
 
 export interface AppUsage {

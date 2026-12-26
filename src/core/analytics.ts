@@ -129,6 +129,7 @@ export const summarizeActivityMetrics = (metrics: ActivityMetrics): { input: num
 };
 
 const BACKUP_KEY = 'neko-flow/automatic-backup/v1';
+const BACKUP_HISTORY_KEY = 'neko-flow/automatic-backup-history/v1';
 
 export interface AutomaticBackup<T = AppState> {
   version: 1;
@@ -139,7 +140,12 @@ export interface AutomaticBackup<T = AppState> {
 export const saveAutomaticBackup = <T = AppState>(state: T, savedAt = new Date()): AutomaticBackup<T> => {
   const backup: AutomaticBackup<T> = { version: 1, savedAt: savedAt.toISOString(), state };
   if (canUseStorage()) {
-    try { window.localStorage.setItem(BACKUP_KEY, JSON.stringify(backup)); } catch { /* local backup is best effort */ }
+    try {
+      const previous = loadAutomaticBackups<T>();
+      const history = [...previous, backup].slice(-5);
+      window.localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
+      window.localStorage.setItem(BACKUP_HISTORY_KEY, JSON.stringify(history));
+    } catch { /* local backup is best effort */ }
   }
   return backup;
 };
@@ -151,6 +157,18 @@ export const loadAutomaticBackup = <T = AppState>(): AutomaticBackup<T> | undefi
     return parsed?.version === 1 && parsed.state ? parsed : undefined;
   } catch {
     return undefined;
+  }
+};
+
+export const loadAutomaticBackups = <T = AppState>(): AutomaticBackup<T>[] => {
+  if (!canUseStorage()) return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(BACKUP_HISTORY_KEY) ?? '[]') as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is AutomaticBackup<T> => Boolean(item && typeof item === 'object' && (item as AutomaticBackup<T>).version === 1 && (item as AutomaticBackup<T>).state))
+      : [];
+  } catch {
+    return [];
   }
 };
 

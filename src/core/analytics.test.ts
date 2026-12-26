@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createInitialState } from './domain';
-import { buildActivityHeatmap, buildAppAchievements, buildDailyAppRanking, decryptBackup, encryptBackup, loadAutomaticBackup, loadFlowHistory, recordFlowSnapshot, saveAutomaticBackup } from './analytics';
+import { buildActivityHeatmap, buildAppAchievements, buildDailyAppRanking, decryptBackup, encryptBackup, loadAutomaticBackup, loadAutomaticBackups, loadFlowHistory, recordFlowSnapshot, saveAutomaticBackup } from './analytics';
 
 describe('flow history', () => {
   let values: Map<string, string>;
@@ -60,6 +60,13 @@ describe('flow history', () => {
     const saved = saveAutomaticBackup(state, new Date('2026-12-26T10:00:00.000Z'));
     expect(saved.savedAt).toBe('2026-12-26T10:00:00.000Z');
     expect(loadAutomaticBackup()?.state.today.dateKey).toBe(state.today.dateKey);
+  });
+
+  it('keeps a five-point automatic backup rotation', () => {
+    const state = createInitialState();
+    for (let index = 0; index < 7; index += 1) saveAutomaticBackup({ ...state, schemaVersion: index }, new Date(2026, 11, 20 + index));
+    expect(loadAutomaticBackups()).toHaveLength(5);
+    expect(loadAutomaticBackups<{ schemaVersion: number }>()[0].state.schemaVersion).toBe(2);
   });
 
   it('round-trips an encrypted backup with the passphrase', async () => {

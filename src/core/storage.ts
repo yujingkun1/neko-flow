@@ -18,7 +18,14 @@ export const loadState = (): AppState => {
       ...parsed,
       schemaVersion: 2,
       pet: { ...defaults.pet, ...parsed.pet },
-      today: { ...defaults.today, ...parsed.today },
+      today: {
+        ...defaults.today,
+        ...parsed.today,
+        activityMetrics: {
+          ...defaults.today.activityMetrics,
+          ...(parsed.today as Partial<AppState['today']>).activityMetrics,
+        },
+      },
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : defaults.sessions,
       reminders: Array.isArray(parsed.reminders) ? parsed.reminders : defaults.reminders,
       petJournal: Array.isArray(parsed.petJournal) ? parsed.petJournal : defaults.petJournal,

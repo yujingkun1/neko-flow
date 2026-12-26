@@ -111,6 +111,13 @@ function recordIdleSample(state: AppState, sample: ActivitySample): AppState {
   };
 }
 
+function activityLabel(sample: ActivitySample, privacyMode: boolean): string {
+  if (privacyMode || !sample.windowTitle || sample.appName === '离开桌面') return sample.appName;
+  if (!/(chrome|chromium|safari|firefox|edge|浏览器)/i.test(sample.appName)) return sample.appName;
+  const title = sample.windowTitle.replace(/\s+[-—|·]\s+(Google Chrome|Chromium|Safari|Firefox|Microsoft Edge)$/i, '').trim();
+  return title ? `${sample.appName} · ${title.slice(0, 64)}` : sample.appName;
+}
+
 function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [activeView, setActiveView] = useState<ViewKey>('overview');
@@ -219,6 +226,7 @@ function App() {
     const sampler = createActivitySampler((sample) => {
       const settings = settingsRef.current;
       const isIgnored = settings.ignoredApps.some((item) => item.toLowerCase() === sample.appName.toLowerCase());
+      const trackedAppName = activityLabel(sample, settings.privacyMode);
       if (!settings.activityTrackingEnabled) {
         setLastActivity('活动记录已暂停');
       } else if (isIgnored) {
@@ -239,18 +247,18 @@ function App() {
             dateKey: getDateKey(sampledAt),
             sampledAt: sample.timestamp,
             startHour: sampledAt.getHours() + sampledAt.getMinutes() / 60 + sampledAt.getSeconds() / 3600,
-            appName: sample.appName,
+            appName: trackedAppName,
             seconds: 15,
             active: true,
           }).then((snapshot) => {
             if (snapshot) {
               setState((current) => mergeSampleCounters(applyActivityAggregate(current, snapshot), sample));
             } else {
-              setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
+              setState((current) => recordActivity(current, trackedAppName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
             }
           });
         } else {
-          setState((current) => recordActivity(current, sample.appName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
+          setState((current) => recordActivity(current, trackedAppName, 15, focusRuntimeRef.current.status !== 'running', sampledAt, signal));
         }
       } else if (sample.isDesktopShell && !sample.isActive && settings.activityTrackingEnabled) {
         const sampledAt = new Date(sample.timestamp);

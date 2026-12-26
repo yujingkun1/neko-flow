@@ -3,6 +3,7 @@ import { getPlatformSnapshot } from '../platform/runtime';
 export interface ActivitySample {
   timestamp: string;
   appName: string;
+  windowTitle?: string;
   isActive: boolean;
   isDesktopShell: boolean;
   idleSeconds: number;
@@ -32,6 +33,7 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
     onSample({
       timestamp: new Date().toISOString(),
       appName: isActive ? (platform.activeApp ?? (platform.isDesktopShell ? '当前应用' : '浏览器会话')) : '离开桌面',
+      windowTitle: platform.activeWindow,
       isActive,
       isDesktopShell: platform.isDesktopShell,
       idleSeconds,
