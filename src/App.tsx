@@ -55,6 +55,11 @@ function App() {
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
   const sessionStartedAtRef = useRef<number | undefined>(undefined);
   const accumulatedSecondsRef = useRef(0);
+  const focusStatusRef = useRef<FocusStatus>(focusStatus);
+
+  useEffect(() => {
+    focusStatusRef.current = focusStatus;
+  }, [focusStatus]);
 
   useEffect(() => {
     const todayKey = getDateKey();
@@ -76,12 +81,12 @@ function App() {
     const sampler = createActivitySampler((sample) => {
       setLastActivity(sample.isActive ? `${sample.appName} · 活跃中` : '离开桌面 · 已暂停记录');
       if (sample.isActive) {
-        setState((current) => recordActivity(current, sample.appName, 15, focusStatus !== 'running'));
+        setState((current) => recordActivity(current, sample.appName, 15, focusStatusRef.current !== 'running'));
       }
     });
     sampler.start();
     return sampler.stop;
-  }, [focusStatus]);
+  }, []);
 
   useEffect(() => {
     if (focusStatus !== 'running') return undefined;

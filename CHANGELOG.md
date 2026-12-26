@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 · Companion Window
+
+- Added a standalone companion view with its own focus controls.
+- Added a Tauri window launcher and a browser popup fallback.
+- Added the `⌘ / Ctrl + Enter` shortcut for starting or pausing focus.
+
+## 0.3.0 · Companion Window
+
+- Added the first floating companion window implementation.
+
 ## 0.2.0 · Activity Timeline
 
 - Persist 15-second active application samples locally.

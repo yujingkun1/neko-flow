@@ -165,7 +165,7 @@ const categorizeApp = (name: string): UsageCategory => {
   if (/(cursor|code|xcode|terminal|iterm|visual studio|idea|sublime)/.test(normalized)) return '开发';
   if (/(figma|sketch|illustrator|photoshop|affinity|blender)/.test(normalized)) return '设计';
   if (/(wechat|slack|discord|teams|zoom|mail|outlook)/.test(normalized)) return '沟通';
-  if (/(notion|typora|word|docs|reader|preview|safari|chrome|edge)/.test(normalized)) return '阅读';
+  if (/(notion|typora|word|docs|reader|preview|safari|chrome|edge|浏览器)/.test(normalized)) return '阅读';
   return '娱乐';
 };
 
@@ -192,9 +192,13 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
   if (safeSeconds === 0 || !appName) return state;
   const minutes = safeSeconds / 60;
   const existing = state.today.appUsage.find((item) => item.name.toLowerCase() === appName.toLowerCase());
+  const category = categorizeApp(appName);
+  const readableId = appName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const fallbackId = Array.from(appName.trim()).map((char) => char.codePointAt(0)?.toString(16) ?? '0').join('');
+  const appId = `app-${readableId || fallbackId}`;
   const appUsage = existing
     ? state.today.appUsage.map((item) => item.id === existing.id ? { ...item, minutes: item.minutes + minutes } : item)
-    : [{ id: `app-${appName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: appName, category: categorizeApp(appName), minutes, color: colorForCategory[categorizeApp(appName)], glyph: glyphForApp(appName), trend: 0 }, ...state.today.appUsage];
+    : [{ id: appId, name: appName, category, minutes, color: colorForCategory[category], glyph: glyphForApp(appName), trend: 0 }, ...state.today.appUsage];
   return {
     ...state,
     today: {

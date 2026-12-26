@@ -45,3 +45,11 @@ it('records a local activity sample without exposing window titles', () => {
   expect(cursor?.minutes).toBe(128.5);
   expect(result.today.activeSeconds).toBe(initial.today.activeSeconds + 30);
 });
+
+it('keeps non-latin app ids distinct', () => {
+  const initial = createInitialState();
+  const result = recordActivity(initial, '浏览器会话', 15);
+  const browser = result.today.appUsage.find((item) => item.name === '浏览器会话');
+  expect(browser?.id).toMatch(/^app-[0-9a-f-]+$/);
+  expect(browser?.category).toBe('阅读');
+});
