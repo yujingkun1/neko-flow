@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addFocusProgress, createInitialState, feedPet, formatDuration, formatTimer, xpForNextLevel } from './domain';
+import { addFocusProgress, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
 
 describe('Neko Flow domain rules', () => {
   it('formats durations for the dashboard', () => {
