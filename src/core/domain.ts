@@ -39,6 +39,22 @@ export interface FocusSession {
   mode: 'focus' | 'break';
 }
 
+export interface TaskReminder {
+  id: string;
+  title: string;
+  dueAt: string;
+  completed: boolean;
+  notifiedAt?: string;
+  createdAt: string;
+}
+
+export interface PetJournalEntry {
+  id: string;
+  createdAt: string;
+  text: string;
+  kind: 'focus' | 'feed' | 'level-up' | 'friend';
+}
+
 export interface PetState {
   name: string;
   species: PetSpecies;
@@ -93,6 +109,8 @@ export interface AppState {
   pet: PetState;
   today: DayStats;
   sessions: FocusSession[];
+  reminders: TaskReminder[];
+  petJournal: PetJournalEntry[];
   settings: AppSettings;
 }
 
@@ -159,6 +177,15 @@ export const createInitialState = (date = new Date()): AppState => ({
       mode: 'focus',
     },
   ],
+  reminders: [],
+  petJournal: [
+    {
+      id: 'journal-seed',
+      createdAt: date.toISOString(),
+      text: 'Mochi 在这里等你开始今天的第一段专注。',
+      kind: 'focus',
+    },
+  ],
   settings: {
     language: 'zh-CN',
     autoStart: true,
@@ -188,6 +215,19 @@ export const formatTimer = (totalSeconds: number): string => {
 };
 
 export const xpForNextLevel = (level: number): number => 250 + Math.max(0, level - 1) * 75;
+
+export const calculateFlowIndex = (stats: Pick<DayStats, 'focusSeconds' | 'activeSeconds' | 'distractionSeconds' | 'sessionsCompleted'>): number => {
+  const active = Math.max(1, stats.activeSeconds);
+  const focusRatio = Math.min(1, stats.focusSeconds / active);
+  const interruptionRatio = Math.min(1, stats.distractionSeconds / Math.max(active + stats.distractionSeconds, 1));
+  const sessionBonus = Math.min(12, stats.sessionsCompleted * 2);
+  return Math.max(0, Math.min(100, Math.round(focusRatio * 62 + (1 - interruptionRatio) * 26 + sessionBonus)));
+};
+
+const appendJournal = (journal: PetJournalEntry[], entry: Omit<PetJournalEntry, 'id'>): PetJournalEntry[] => [
+  ...journal,
+  { ...entry, id: `journal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
+].slice(-40);
 
 
 const categorizeApp = (name: string): UsageCategory => {
@@ -243,28 +283,30 @@ export const recordActivity = (state: AppState, appName: string, seconds = 15, i
   const appUsage = existing
     ? state.today.appUsage.map((item) => item.id === existing.id ? { ...item, minutes: item.minutes + minutes } : item)
     : [{ id: appId, name: appName, category, minutes, color: colorForCategory[category], glyph: glyphForApp(appName), trend: 0 }, ...state.today.appUsage];
+  const nextToday = {
+    ...state.today,
+    activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
+    appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
+    timeline: mergeTimelineBlock(state.today.timeline, appName, category, colorForCategory[category], now, safeSeconds),
+  };
   return {
     ...state,
-    today: {
-      ...state.today,
-      activeSeconds: includeActiveTime ? state.today.activeSeconds + safeSeconds : state.today.activeSeconds,
-      appUsage: appUsage.sort((a, b) => b.minutes - a.minutes).slice(0, 8),
-      timeline: mergeTimelineBlock(state.today.timeline, appName, category, colorForCategory[category], now, safeSeconds),
-    },
+    today: { ...nextToday, inputScore: calculateFlowIndex(nextToday) },
   };
 };
 
 export const applyActivityAggregate = (state: AppState, aggregate: ActivityAggregate): AppState => {
   if (!aggregate.hasData) return state;
+  const nextToday = {
+    ...state.today,
+    activeSeconds: Math.max(0, Math.round(aggregate.activeSeconds)),
+    distractionSeconds: Math.max(0, Math.round(aggregate.idleSeconds)),
+    appUsage: aggregate.appUsage,
+    timeline: aggregate.timeline,
+  };
   return {
     ...state,
-    today: {
-      ...state.today,
-      activeSeconds: Math.max(0, Math.round(aggregate.activeSeconds)),
-      distractionSeconds: Math.max(0, Math.round(aggregate.idleSeconds)),
-      appUsage: aggregate.appUsage,
-      timeline: aggregate.timeline,
-    },
+    today: { ...nextToday, inputScore: calculateFlowIndex(nextToday) },
   };
 };
 
@@ -288,13 +330,14 @@ export const applyExternalUsageSummary = (state: AppState, entries: ExternalUsag
     .sort((a, b) => b.minutes - a.minutes)
     .slice(0, 8);
   if (appUsage.length === 0) return state;
+  const nextToday = {
+    ...state.today,
+    activeSeconds: appUsage.reduce((total, item) => total + item.minutes * 60, 0),
+    appUsage,
+  };
   return {
     ...state,
-    today: {
-      ...state.today,
-      activeSeconds: appUsage.reduce((total, item) => total + item.minutes * 60, 0),
-      appUsage,
-    },
+    today: { ...nextToday, inputScore: calculateFlowIndex(nextToday) },
   };
 };
 
@@ -311,6 +354,12 @@ export const addFocusProgress = (state: AppState, seconds: number, now = new Dat
     threshold = xpForNextLevel(nextLevel);
   }
   const didLevelUp = nextLevel > state.pet.level;
+  const nextToday = {
+    ...state.today,
+    focusSeconds: state.today.focusSeconds + safeSeconds,
+    activeSeconds: state.today.activeSeconds + safeSeconds,
+    sessionsCompleted: state.today.sessionsCompleted + 1,
+  };
   return {
     ...state,
     pet: {
@@ -322,13 +371,7 @@ export const addFocusProgress = (state: AppState, seconds: number, now = new Dat
       hunger: Math.max(0, state.pet.hunger - Math.floor(safeSeconds / 1200)),
       mood: didLevelUp ? 'proud' : 'focused',
     },
-    today: {
-      ...state.today,
-      focusSeconds: state.today.focusSeconds + safeSeconds,
-      activeSeconds: state.today.activeSeconds + safeSeconds,
-      sessionsCompleted: state.today.sessionsCompleted + 1,
-      inputScore: Math.min(100, state.today.inputScore + 1),
-    },
+    today: { ...nextToday, inputScore: calculateFlowIndex(nextToday) },
     sessions: [
       ...state.sessions,
       {
@@ -339,6 +382,21 @@ export const addFocusProgress = (state: AppState, seconds: number, now = new Dat
         mode: 'focus',
       },
     ],
+    petJournal: didLevelUp
+      ? appendJournal(appendJournal(state.petJournal, {
+        createdAt: now.toISOString(),
+        text: `完成了 ${formatDuration(safeSeconds)} 的专注，Mochi 记下了这段时间。`,
+        kind: 'focus',
+      }), {
+        createdAt: now.toISOString(),
+        text: `Mochi 升到了 Lv.${nextLevel}，谢谢你一直陪着它。`,
+        kind: 'level-up',
+      })
+      : appendJournal(state.petJournal, {
+        createdAt: now.toISOString(),
+        text: `完成了 ${formatDuration(safeSeconds)} 的专注，Mochi 记下了这段时间。`,
+        kind: 'focus',
+      }),
   };
 };
 
@@ -352,6 +410,11 @@ export const feedPet = (state: AppState, now = new Date()): AppState => ({
     coins: Math.max(0, state.pet.coins - 12),
     lastFedAt: now.toISOString(),
   },
+  petJournal: appendJournal(state.petJournal, {
+    createdAt: now.toISOString(),
+    text: '你给 Mochi 喂了一条小鱼干，今天的陪伴又靠近了一点。',
+    kind: 'feed',
+  }),
 });
 
 export const setPetMoodFromState = (state: AppState): AppState => {

@@ -14,6 +14,7 @@ interface FocusCardProps {
   targetSeconds: number;
   mode: FocusMode;
   phase: FocusPhase;
+  flowIndex: number;
   onModeChange: (mode: FocusMode) => void;
   onStart: () => void;
   onPause: () => void;
@@ -21,7 +22,7 @@ interface FocusCardProps {
   onReset: () => void;
 }
 
-export function FocusCard({ petName, species, customImage, mood, status, elapsedSeconds, targetSeconds, mode, phase, onModeChange, onStart, onPause, onFinish, onReset }: FocusCardProps) {
+export function FocusCard({ petName, species, customImage, mood, status, elapsedSeconds, targetSeconds, mode, phase, flowIndex, onModeChange, onStart, onPause, onFinish, onReset }: FocusCardProps) {
   const progress = mode === 'stopwatch' ? 0 : Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100));
   const isRunning = status === 'running';
   const isActive = status === 'running' || status === 'paused';
@@ -57,7 +58,7 @@ export function FocusCard({ petName, species, customImage, mood, status, elapsed
         <div className="scene-orbit orbit-one" />
         <div className="scene-orbit orbit-two" />
         <div className="scene-stars" aria-hidden="true"><i /><i /><i /><i /></div>
-        <div className="scene-label"><span>今日心流指数</span><strong>82</strong></div>
+        <div className="scene-label"><span>今日心流指数</span><strong>{flowIndex}</strong></div>
         <PixelPet mood={isRunning ? 'focused' : mood} species={species} customImage={customImage} size="large" name={petName} showName />
         <div className="scene-floor" />
       </div>

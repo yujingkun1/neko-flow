@@ -16,7 +16,7 @@ import {
   type FocusMode,
   type SharedFocusRuntime,
 } from '../core/focusRuntime';
-import { closeCompanionWindow, isTauri, openDashboardWindow } from '../platform/runtime';
+import { closeCompanionWindow, getMousePosition, isTauri, openDashboardWindow, type MousePositionSnapshot } from '../platform/runtime';
 import { getFriends, loadSocialToken, sendInteraction, socialApiConfigured, type SocialUser } from '../social/api';
 import { PixelPet } from './PixelPet';
 
@@ -41,6 +41,8 @@ export function CompanionView() {
   const [wanderOffset, setWanderOffset] = useState({ x: 0, y: 0 });
   const [footprints, setFootprints] = useState<number[]>([]);
   const [friends, setFriends] = useState<SocialUser[]>([]);
+  const [systemMouseOffset, setSystemMouseOffset] = useState({ x: 0, y: 0 });
+  const [mouseBridge, setMouseBridge] = useState<MousePositionSnapshot>();
   const focusRuntimeRef = useRef(focusRuntime);
   const elapsed = elapsedForRuntime(focusRuntime, focusClock);
   const running = focusRuntime.status === 'running';
@@ -101,6 +103,47 @@ export function CompanionView() {
       setFootprints((current) => [...current, Date.now()].slice(-4));
     }, 3600);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    let frame = 0;
+    let sampleTimer: number | undefined;
+    let retryAt = 0;
+    const target = { x: 0, y: 0 };
+    const current = { x: 0, y: 0 };
+    const animate = () => {
+      if (!mounted) return;
+      current.x += (target.x - current.x) * 0.16;
+      current.y += (target.y - current.y) * 0.16;
+      if (Math.abs(target.x - current.x) > 0.15 || Math.abs(target.y - current.y) > 0.15) {
+        setSystemMouseOffset({ x: current.x, y: current.y });
+      }
+      frame = window.requestAnimationFrame(animate);
+    };
+    const sample = async () => {
+      const now = Date.now();
+      if (now < retryAt) return;
+      const snapshot = await getMousePosition();
+      if (!mounted) return;
+      setMouseBridge((previous) => previous?.available === snapshot.available && previous.source === snapshot.source && previous.reason === snapshot.reason ? previous : snapshot);
+      if (!snapshot.available) {
+        retryAt = now + 3_000;
+        return;
+      }
+      const width = Math.max(1, window.screen.width || 1920);
+      const height = Math.max(1, window.screen.height || 1080);
+      target.x = Math.max(-34, Math.min(34, (snapshot.x / width - 0.5) * 68));
+      target.y = Math.max(-20, Math.min(20, (snapshot.y / height - 0.5) * 40));
+    };
+    void sample();
+    sampleTimer = window.setInterval(() => { void sample(); }, 220);
+    frame = window.requestAnimationFrame(animate);
+    return () => {
+      mounted = false;
+      window.clearInterval(sampleTimer);
+      window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   const persistFocus = (next: SharedFocusRuntime) => {
@@ -223,17 +266,19 @@ export function CompanionView() {
   };
 
   const statusLabel = focusRuntime.phase === 'break' ? (running ? '休息中' : '休息已暂停') : running ? '专注中' : focusRuntime.status === 'paused' ? '已暂停' : focusRuntime.status === 'finished' ? '本轮完成' : '准备开始';
+  const mouseStatus = mouseBridge?.available ? '鼠标跟随已开启' : mouseBridge?.reason ?? '正在检测鼠标跟随';
+  const petOffset = { x: wanderOffset.x + systemMouseOffset.x, y: wanderOffset.y + systemMouseOffset.y };
 
   return (
     <main className="companion-window">
       <div className="companion-grain" />
       <div className="companion-header" data-tauri-drag-region onMouseDown={(event) => { if (!(event.target as HTMLElement).closest('button')) void startDragging(event); }}>
-        <span className="companion-label" data-tauri-drag-region>NEKO FLOW · 拖动这里移动</span>
+        <span className="companion-label" data-tauri-drag-region>NEKO FLOW · 拖动这里移动</span><span className="companion-mouse-status" title={mouseStatus} aria-label={mouseStatus}>{mouseBridge?.available ? '跟随' : '静止'}</span>
         <button type="button" className="companion-close" onMouseDown={(event) => event.stopPropagation()} onClick={closeWindow} aria-label="关闭桌宠窗口"><X size={14} /></button>
       </div>
       <div className={`companion-stage ${petPulse ? 'is-bouncing' : ''}`} onMouseMove={handleStagePointer}>
         <div className="companion-orbit" />
-        <div className="companion-roaming-pet" style={{ transform: `translate(${wanderOffset.x}px, ${wanderOffset.y}px)` }}>
+        <div className="companion-roaming-pet" style={{ transform: `translate(${petOffset.x}px, ${petOffset.y}px)` }}>
           <PixelPet mood={running ? 'focused' : state.pet.mood} species={state.pet.species} customImage={state.pet.customImage} size="medium" name={state.pet.name} showName onClick={interactWithPet} />
         </div>
         {footprints.map((footprint, index) => <span className="companion-footprint" key={footprint} style={{ '--footprint-index': index } as CSSProperties} aria-hidden="true">·</span>)}

@@ -20,6 +20,8 @@ export const loadState = (): AppState => {
       pet: { ...defaults.pet, ...parsed.pet },
       today: { ...defaults.today, ...parsed.today },
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : defaults.sessions,
+      reminders: Array.isArray(parsed.reminders) ? parsed.reminders : defaults.reminders,
+      petJournal: Array.isArray(parsed.petJournal) ? parsed.petJournal : defaults.petJournal,
       settings: {
         ...defaults.settings,
         ...parsed.settings,

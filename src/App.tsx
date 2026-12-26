@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { createActivitySampler } from './core/activity';
+import { loadFlowHistory, recordFlowSnapshot, type DailyFlowSnapshot } from './core/analytics';
 import {
   addFocusProgress,
   applyActivityAggregate,
@@ -32,8 +33,10 @@ import {
   setPetMoodFromState,
   recordActivity,
   ViewKey,
+  type TaskReminder,
 } from './core/domain';
 import { exportState, loadState, saveState } from './core/storage';
+import { completeTaskReminder, getDueTaskReminders, markTaskReminderNotified, removeTaskReminder, upsertTaskReminder } from './core/reminders';
 import {
   createFocusRuntime,
   claimFocusCredit,
@@ -54,11 +57,14 @@ import { FocusCard } from './components/FocusCard';
 import { FriendsView } from './components/FriendsView';
 import { PetRoom } from './components/PetRoom';
 import { PetCollection } from './components/PetCollection';
+import { PetJournal } from './components/PetJournal';
 import { PixelPet } from './components/PixelPet';
 import { Sidebar } from './components/Sidebar';
 import { StatCard } from './components/StatCard';
 import { TimelinePanel } from './components/TimelinePanel';
 import { UsageBars } from './components/UsageBars';
+import { FlowTrend } from './components/FlowTrend';
+import { TaskReminderPanel } from './components/TaskReminderPanel';
 
 function formatDayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
@@ -72,6 +78,7 @@ function App() {
   const [toast, setToast] = useState<string>();
   const [platform, setPlatform] = useState<PlatformSnapshot>();
   const [mobileCapabilities, setMobileCapabilities] = useState<MobileCapabilities>();
+  const [flowHistory, setFlowHistory] = useState<DailyFlowSnapshot[]>(() => loadFlowHistory());
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
   const [ignoredAppDraft, setIgnoredAppDraft] = useState('');
   const focusRuntimeRef = useRef<SharedFocusRuntime>(focusRuntime);
@@ -120,6 +127,7 @@ function App() {
 
   useEffect(() => {
     saveState(state);
+    setFlowHistory(recordFlowSnapshot(state));
   }, [state]);
 
   useEffect(() => {
@@ -310,6 +318,22 @@ function App() {
   };
 
   useEffect(() => {
+    const checkTaskReminders = () => {
+      if (!state.settings.autoStart) return;
+      const due = getDueTaskReminders(state.reminders);
+      if (due.length === 0) return;
+      due.forEach((reminder) => {
+        notifyTaskReminder(reminder.title);
+        setToast(`提醒：${reminder.title}`);
+      });
+      setState((current) => due.reduce((next, reminder) => markTaskReminderNotified(next, reminder.id), current));
+    };
+    checkTaskReminders();
+    const timer = window.setInterval(checkTaskReminders, 1000);
+    return () => window.clearInterval(timer);
+  }, [state.reminders, state.settings.autoStart]);
+
+  useEffect(() => {
     if (focusRuntime.status !== 'running' || focusRuntime.mode === 'stopwatch') return;
     if (elapsedSeconds < focusRuntime.targetSeconds) return;
     const wasBreak = focusRuntime.phase === 'break';
@@ -319,7 +343,10 @@ function App() {
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (!((event.metaKey || event.ctrlKey) && event.key === 'Enter')) return;
+      const focusShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'enter';
+      const globalShortcutFallback = (event.metaKey || event.ctrlKey)
+        && ((event.shiftKey && event.key.toLowerCase() === 'f') || (event.altKey && event.key.toLowerCase() === 'n'));
+      if (!focusShortcut && !globalShortcutFallback) return;
       event.preventDefault();
       if (focusStatus === 'running') pauseFocus();
       else startFocus();
@@ -327,6 +354,35 @@ function App() {
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [focusStatus]);
+
+  useEffect(() => {
+    if (!platform?.isDesktopShell) return undefined;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      if (disposed) return;
+      try {
+        const removeListener = await listen('global-focus-shortcut', () => {
+          const current = focusRuntimeRef.current;
+          if (current.status === 'running') {
+            persistFocus(pauseFocusRuntime(current));
+            setToast('全局快捷键已暂停计时');
+          } else {
+            persistFocus(current.status === 'paused' ? resumeFocusRuntime(current) : createFocusRuntime(current.mode));
+            setToast('全局快捷键已开始专注');
+          }
+        });
+        if (disposed) removeListener();
+        else unlisten = removeListener;
+      } catch (error) {
+        console.warn('Unable to listen for global focus shortcut', error);
+      }
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [platform?.isDesktopShell]);
 
   const toggleCompanion = () => {
     const next = !state.settings.showOverlay;
@@ -351,6 +407,21 @@ function App() {
     } else {
       setToast(next ? '任务提醒已开启' : '任务提醒已关闭');
     }
+  };
+
+  const saveTaskReminder = (reminder: TaskReminder) => {
+    setState((current) => upsertTaskReminder(current, reminder));
+    setToast('下一次提醒已保存');
+  };
+
+  const completeTaskReminderLocal = (id: string) => {
+    setState((current) => completeTaskReminder(current, id));
+    setToast('提醒已完成');
+  };
+
+  const removeTaskReminderLocal = (id: string) => {
+    setState((current) => removeTaskReminder(current, id));
+    setToast('提醒已删除');
   };
 
   const handleFeed = () => {
@@ -426,6 +497,7 @@ function App() {
         targetSeconds={focusRuntime.targetSeconds}
         mode={focusMode}
         phase={focusRuntime.phase}
+        flowIndex={state.today.inputScore}
         onModeChange={handleFocusModeChange}
         onStart={startFocus}
         onPause={pauseFocus}
@@ -458,6 +530,7 @@ function App() {
           <div className="score-notes"><div><Keyboard size={15} /><span>输入节奏</span><b>88</b></div><div><MousePointer2 size={15} /><span>鼠标移动</span><b>76</b></div><div><PauseCircle size={15} /><span>中断频率</span><b>82</b></div></div>
         </section>
       </div>
+      <FlowTrend history={flowHistory} />
     </div>
   );
 
@@ -473,6 +546,7 @@ function App() {
         </section>
       </div>
       <PetCollection pet={state.pet} onSelectSpecies={(species) => setState((current) => ({ ...current, pet: { ...current.pet, species, customImage: species === 'custom' ? current.pet.customImage : undefined } }))} onUpload={handlePetUpload} onClearCustom={() => setState((current) => ({ ...current, pet: { ...current.pet, species: 'mochi', customImage: undefined } }))} />
+      <PetJournal entries={state.petJournal} />
     </div>
   );
 
@@ -486,6 +560,12 @@ function App() {
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
         <SettingRow icon={Radar} label="活动记录" description="按 15 秒采样应用名称和活跃时长，可随时暂停。" checked={state.settings.activityTrackingEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, activityTrackingEnabled: !current.settings.activityTrackingEnabled } }))} />
       </div>
+      <TaskReminderPanel
+        reminders={state.reminders}
+        onSave={saveTaskReminder}
+        onComplete={completeTaskReminderLocal}
+        onRemove={removeTaskReminderLocal}
+      />
       <section className="panel privacy-panel">
         <div className="panel-heading"><div><span className="section-kicker">PRIVATE LIST</span><h3>隐私黑名单</h3></div><Radar size={18} /></div>
         <p className="privacy-panel-copy">加入黑名单的应用不会进入时长统计和时间轴，规则只保存在本机。</p>

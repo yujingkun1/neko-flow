@@ -14,6 +14,14 @@ export interface PlatformSnapshot {
   idleSeconds?: number;
 }
 
+export interface MousePositionSnapshot {
+  x: number;
+  y: number;
+  available: boolean;
+  source: string;
+  reason?: string;
+}
+
 export interface ActivitySampleInput {
   dateKey: string;
   sampledAt: string;
@@ -34,6 +42,15 @@ export const getPlatformSnapshot = async (): Promise<PlatformSnapshot> => {
     return await invoke<PlatformSnapshot>('get_platform_snapshot');
   } catch {
     return { platform: browserPlatform, arch: 'unknown', isDesktopShell: true, idleSeconds: undefined };
+  }
+};
+
+export const getMousePosition = async (): Promise<MousePositionSnapshot> => {
+  if (!isTauri()) return { x: 0, y: 0, available: false, source: 'browser', reason: '浏览器预览无法读取系统鼠标位置' };
+  try {
+    return await invoke<MousePositionSnapshot>('get_mouse_position');
+  } catch {
+    return { x: 0, y: 0, available: false, source: 'unknown', reason: '系统鼠标位置桥接不可用' };
   }
 };
 

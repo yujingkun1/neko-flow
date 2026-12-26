@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addFocusProgress, applyExternalUsageSummary, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
+import { addFocusProgress, applyExternalUsageSummary, calculateFlowIndex, createInitialState, feedPet, recordActivity, formatDuration, formatTimer, xpForNextLevel } from './domain';
 
 describe('Neko Flow domain rules', () => {
   it('formats durations for the dashboard', () => {
@@ -7,6 +7,12 @@ describe('Neko Flow domain rules', () => {
     expect(formatDuration(3720)).toBe('1 小时 02 分钟');
     expect(formatTimer(65)).toBe('01:05');
     expect(formatTimer(3665)).toBe('01:01:05');
+  });
+
+  it('calculates a bounded flow index from focus, active, idle, and sessions', () => {
+    expect(calculateFlowIndex({ focusSeconds: 0, activeSeconds: 0, distractionSeconds: 0, sessionsCompleted: 0 })).toBe(26);
+    expect(calculateFlowIndex({ focusSeconds: 3600, activeSeconds: 3600, distractionSeconds: 0, sessionsCompleted: 4 })).toBe(96);
+    expect(calculateFlowIndex({ focusSeconds: 0, activeSeconds: 10, distractionSeconds: 10_000, sessionsCompleted: 0 })).toBe(0);
   });
 
   it('shows the desktop companion on a fresh install', () => {
@@ -21,6 +27,7 @@ describe('Neko Flow domain rules', () => {
     expect(result.pet.experience).toBe(initial.pet.experience + 200);
     expect(result.pet.coins).toBe(initial.pet.coins + 5);
     expect(result.sessions.at(-1)?.durationSeconds).toBe(25 * 60);
+    expect(result.petJournal.at(-1)?.kind).toBe('focus');
   });
 
   it('levels the pet when experience crosses the threshold', () => {
@@ -50,6 +57,7 @@ describe('Neko Flow domain rules', () => {
     expect(result.pet.affection).toBe(initial.pet.affection + 4);
     expect(result.pet.coins).toBe(initial.pet.coins - 12);
     expect(result.today).toEqual(initial.today);
+    expect(result.petJournal.at(-1)?.kind).toBe('feed');
   });
 });
 
