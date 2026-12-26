@@ -232,11 +232,15 @@ export const addFocusProgress = (state: AppState, seconds: number, now = new Dat
   const safeSeconds = Math.max(0, Math.round(seconds));
   if (safeSeconds === 0) return state;
   const gainedXp = Math.max(1, Math.floor(safeSeconds / 60) * 8);
-  const nextXp = state.pet.experience + gainedXp;
-  const threshold = xpForNextLevel(state.pet.level);
-  const didLevelUp = nextXp >= threshold;
-  const remainingXp = didLevelUp ? nextXp - threshold : nextXp;
-  const nextLevel = didLevelUp ? state.pet.level + 1 : state.pet.level;
+  let nextLevel = state.pet.level;
+  let remainingXp = state.pet.experience + gainedXp;
+  let threshold = xpForNextLevel(nextLevel);
+  while (remainingXp >= threshold) {
+    remainingXp -= threshold;
+    nextLevel += 1;
+    threshold = xpForNextLevel(nextLevel);
+  }
+  const didLevelUp = nextLevel > state.pet.level;
   return {
     ...state,
     pet: {

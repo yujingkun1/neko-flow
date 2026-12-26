@@ -28,6 +28,17 @@ describe('Neko Flow domain rules', () => {
     expect(result.pet.mood).toBe('proud');
   });
 
+  it('handles a long session that crosses more than one level', () => {
+    const initial = createInitialState();
+    const result = addFocusProgress(
+      { ...initial, pet: { ...initial.pet, experience: 0 } },
+      8 * 60 * 60,
+      new Date(),
+    );
+    expect(result.pet.level).toBeGreaterThan(initial.pet.level + 1);
+    expect(result.pet.experience).toBeLessThan(xpForNextLevel(result.pet.level));
+  });
+
   it('feeds only the pet state and keeps the data local', () => {
     const initial = createInitialState();
     const result = feedPet(initial, new Date('2026-12-26T10:00:00+08:00'));

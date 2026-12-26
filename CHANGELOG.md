@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5 · Pet progression
+
+- Fixed long focus sessions so experience can advance through multiple levels in one reward.
+- Added regression coverage for multi-level growth.
+
 ## 0.4.4 · Desktop sampling
 
 - Kept desktop activity sampling alive when the dashboard is behind another application.
