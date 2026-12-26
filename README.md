@@ -48,6 +48,8 @@ npm test
 npm run build
 ```
 
+公共仓库的 CI 会在 Windows、macOS 和 Linux 上重复执行 Web 检查，并验证 Tauri Rust 桌面壳依赖。
+
 ## 桌面端开发
 
 需要 Rust 与 Tauri 2 的系统依赖。
