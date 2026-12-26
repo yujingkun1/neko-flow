@@ -9,6 +9,10 @@ describe('Neko Flow domain rules', () => {
     expect(formatTimer(3665)).toBe('01:01:05');
   });
 
+  it('shows the desktop companion on a fresh install', () => {
+    expect(createInitialState().settings.showOverlay).toBe(true);
+  });
+
   it('adds focus time, experience, coins, and a session together', () => {
     const initial = createInitialState(new Date('2026-12-26T09:00:00+08:00'));
     const result = addFocusProgress(initial, 25 * 60, new Date('2026-12-26T10:00:00+08:00'));

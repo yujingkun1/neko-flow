@@ -34,7 +34,7 @@ import {
   ViewKey,
 } from './core/domain';
 import { exportState, loadState, saveState } from './core/storage';
-import { getActivitySnapshot, getPlatformSnapshot, openCompanionWindow, persistActivitySample, PlatformSnapshot } from './platform/runtime';
+import { closeCompanionWindow, getActivitySnapshot, getPlatformSnapshot, openCompanionWindow, persistActivitySample, PlatformSnapshot } from './platform/runtime';
 import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission } from './platform/mobile';
 import { FocusCard } from './components/FocusCard';
 import { FriendsView } from './components/FriendsView';
@@ -91,6 +91,9 @@ function App() {
   useEffect(() => {
     void getPlatformSnapshot().then(async (nextPlatform) => {
       setPlatform(nextPlatform);
+      if (nextPlatform.isDesktopShell && state.settings.showOverlay) {
+        void openCompanionWindow();
+      }
       if (nextPlatform.isDesktopShell) {
         void getActivitySnapshot().then((snapshot) => {
           if (snapshot) setState((current) => applyActivityAggregate(current, snapshot));
@@ -228,6 +231,7 @@ function App() {
     const next = !state.settings.showOverlay;
     setState((current) => ({ ...current, settings: { ...current.settings, showOverlay: next } }));
     if (next) void openCompanionWindow();
+    else void closeCompanionWindow();
     setToast(next ? '桌面伴侣窗口已打开' : '桌面伴侣模式已关闭');
   };
 

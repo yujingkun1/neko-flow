@@ -86,3 +86,17 @@ export const openCompanionWindow = async (): Promise<void> => {
   }
   window.open(`${window.location.pathname}#companion`, 'neko-flow-companion', 'popup,width=330,height=420');
 };
+
+export const closeCompanionWindow = async (): Promise<void> => {
+  if (isTauri()) {
+    try {
+      const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      const existing = await WebviewWindow.getByLabel('companion');
+      if (existing) await existing.close();
+    } catch {
+      // The dashboard remains usable when the desktop window API is unavailable.
+    }
+    return;
+  }
+  if (window.name === 'neko-flow-companion') window.close();
+};

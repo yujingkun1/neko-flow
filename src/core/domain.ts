@@ -150,7 +150,7 @@ export const createInitialState = (date = new Date()): AppState => ({
     language: 'zh-CN',
     autoStart: true,
     privacyMode: true,
-    showOverlay: false,
+    showOverlay: true,
     soundEnabled: true,
     activityTrackingEnabled: true,
     ignoredApps: [],
