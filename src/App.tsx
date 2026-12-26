@@ -28,7 +28,7 @@ import {
   ViewKey,
 } from './core/domain';
 import { loadState, saveState } from './core/storage';
-import { getPlatformSnapshot, PlatformSnapshot } from './platform/runtime';
+import { getPlatformSnapshot, openCompanionWindow, PlatformSnapshot } from './platform/runtime';
 import { FocusCard } from './components/FocusCard';
 import { PetRoom } from './components/PetRoom';
 import { PixelPet } from './components/PixelPet';
@@ -138,6 +138,24 @@ function App() {
     setFocusStatus('idle');
   };
 
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if (!((event.metaKey || event.ctrlKey) && event.key === 'Enter')) return;
+      event.preventDefault();
+      if (focusStatus === 'running') pauseFocus();
+      else startFocus();
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [focusStatus]);
+
+  const toggleCompanion = () => {
+    const next = !state.settings.showOverlay;
+    setState((current) => ({ ...current, settings: { ...current.settings, showOverlay: next } }));
+    if (next) void openCompanionWindow();
+    setToast(next ? '桌面伴侣窗口已打开' : '桌面伴侣模式已关闭');
+  };
+
   const handleFeed = () => {
     if (state.pet.coins < 12) {
       setToast('还差一点小鱼干，完成一轮专注就能赚到');
@@ -209,7 +227,7 @@ function App() {
       <div className="settings-list">
         <SettingRow icon={LockKeyhole} label="隐私模式" description="只保存应用名称和时长，不记录窗口标题。" checked={state.settings.privacyMode} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, privacyMode: !current.settings.privacyMode } }))} />
         <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, autoStart: !current.settings.autoStart } }))} />
-        <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持穿透与多屏。" checked={state.settings.showOverlay} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, showOverlay: !current.settings.showOverlay } }))} />
+        <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持置顶与多屏。" checked={state.settings.showOverlay} onToggle={toggleCompanion} />
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
       </div>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
