@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2 · Native window probes
+
+- Improved Windows foreground app detection with the user32 foreground window API.
+- Added Linux xdotool and xprop fallbacks for active app and window title discovery.
+
 ## 0.4.0 · Private Activity
 
 - Added a pauseable activity recorder with 15-second local sampling.

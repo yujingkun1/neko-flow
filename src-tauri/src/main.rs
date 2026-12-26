@@ -29,23 +29,93 @@ fn read_active_window() -> Option<(String, String)> {
 
 #[cfg(target_os = "linux")]
 fn read_active_window() -> Option<(String, String)> {
-    let title = Command::new("xdotool")
-        .args(["getactivewindow", "getwindowname"])
+    if let Ok(window_id) = Command::new("xdotool")
+        .args(["getactivewindow"])
         .output()
-        .ok()?;
-    let window_title = String::from_utf8(title.stdout).ok()?.trim().to_string();
-    if window_title.is_empty() {
-        return None;
+        .and_then(|output| {
+            if output.status.success() {
+                Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+            } else {
+                Err(std::io::Error::other(
+                    "xdotool could not find the active window",
+                ))
+            }
+        })
+    {
+        let title = Command::new("xdotool")
+            .args(["getwindowname", &window_id])
+            .output()
+            .ok()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|value| !value.is_empty());
+        let app = Command::new("xdotool")
+            .args(["getwindowpid", &window_id])
+            .output()
+            .ok()
+            .and_then(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            })
+            .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "Linux desktop".to_string());
+        if let Some(title) = title {
+            return Some((app, title));
+        }
     }
-    Some(("Linux desktop".to_string(), window_title))
+
+    let active_id = Command::new("xprop")
+        .args(["-root", "_NET_ACTIVE_WINDOW"])
+        .output()
+        .ok()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .last()?
+                .to_string()
+        })?;
+    let title = Command::new("xprop")
+        .args(["-id", &active_id, "_NET_WM_NAME", "WM_NAME"])
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).to_string())?
+        .lines()
+        .find_map(|line| {
+            line.split_once(" = ")
+                .map(|(_, value)| value.trim_matches('"').to_string())
+        })
+        .filter(|value| !value.is_empty())?;
+    Some(("Linux desktop".to_string(), title))
 }
 
 #[cfg(target_os = "windows")]
 fn read_active_window() -> Option<(String, String)> {
+    let script = r#"
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class NekoFlowWindow {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+}
+'@
+$handle = [NekoFlowWindow]::GetForegroundWindow()
+$pid = 0
+[NekoFlowWindow]::GetWindowThreadProcessId($handle, [ref]$pid) | Out-Null
+$process = Get-Process -Id $pid -ErrorAction SilentlyContinue
+$title = New-Object System.Text.StringBuilder 512
+[NekoFlowWindow]::GetWindowText($handle, $title, $title.Capacity) | Out-Null
+if ($process -and $title.Length -gt 0) { Write-Output ($process.ProcessName + '|' + $title.ToString()) }
+"#;
     let output = Command::new("powershell")
-    .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-Process | Where-Object {$_.MainWindowTitle} | Sort-Object CPU -Descending | Select-Object -First 1 | ForEach-Object {$_.ProcessName + '|' + $_.MainWindowTitle})"])
-    .output()
-    .ok()?;
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .ok()?;
     let value = String::from_utf8(output.stdout).ok()?;
     let mut parts = value.trim().splitn(2, '|');
     Some((
