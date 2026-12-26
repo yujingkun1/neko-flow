@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4 · Desktop sampling
+
+- Kept desktop activity sampling alive when the dashboard is behind another application.
+- Kept browser previews protected by visibility and focus checks.
+
 ## 0.4.3 · Release metadata
 
 - Aligned package, Tauri manifest, and app bundle versions for the current public release.
