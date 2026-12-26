@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Download,
   Check,
   Cloud,
   Coffee,
@@ -27,7 +28,7 @@ import {
   recordActivity,
   ViewKey,
 } from './core/domain';
-import { loadState, saveState } from './core/storage';
+import { exportState, loadState, saveState } from './core/storage';
 import { getPlatformSnapshot, openCompanionWindow, PlatformSnapshot } from './platform/runtime';
 import { FocusCard } from './components/FocusCard';
 import { PetRoom } from './components/PetRoom';
@@ -236,7 +237,7 @@ function App() {
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
       </div>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
-      <button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button>
+      <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>
   );
 
