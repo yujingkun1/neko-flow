@@ -33,7 +33,7 @@ interface AuthResponse {
 }
 
 const TOKEN_KEY = 'neko-flow/social-token/v1';
-const API_URL = (import.meta.env.VITE_SOCIAL_API_URL ?? '').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_SOCIAL_API_URL ?? 'https://47.108.196.102/neko-flow-social').replace(/\/$/, '');
 
 export const socialApiConfigured = API_URL.length > 0;
 export const loadSocialToken = (): string | undefined => window.localStorage.getItem(TOKEN_KEY) ?? undefined;
