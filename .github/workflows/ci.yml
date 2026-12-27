@@ -69,8 +69,10 @@ jobs:
       - name: Check Rust desktop shell
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml
       - name: Validate Steam runtime locator
+        env:
+          NEKO_FLOW_STEAM_APP_ID: '480'
         run: |
           cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-          NEKO_FLOW_STEAM_APP_ID=480 node scripts/prepare-steam-runtime.mjs --check --require-app-id
+          node scripts/prepare-steam-runtime.mjs --check --require-app-id
       - name: Run Rust unit tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
