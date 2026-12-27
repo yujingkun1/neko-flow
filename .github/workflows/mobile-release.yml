@@ -87,6 +87,19 @@ jobs:
           while IFS= read -r apk; do
             AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt" node mobile/smoke.mjs android "$apk"
           done < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+      - name: Install and launch release APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            apk=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*x86_64*.apk' -print -quit)
+            test -n "$apk"
+            node mobile/device-smoke.mjs android "$apk"
       - name: Upload Android release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -168,6 +181,19 @@ jobs:
           app=$(find src-tauri/gen/apple/build -type d -name '*.app' -print -quit)
           test -n "$app"
           node mobile/smoke.mjs ios "$app"
+      - name: Install and launch app on iOS simulator
+        if: env.IOS_SIGNING_READY != 'true'
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
+          test -n "$device"
+          xcrun simctl boot "$device" 2>/dev/null || true
+          xcrun simctl bootstatus "$device" -b
+          app=$(find src-tauri/gen/apple/build -type d -name '*.app' -print -quit)
+          test -n "$app"
+          IOS_SIMULATOR_UDID="$device" node mobile/device-smoke.mjs ios "$app"
       - name: Upload iOS release artifact
         uses: actions/upload-artifact@v4
         with:

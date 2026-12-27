@@ -45,3 +45,17 @@ The package smoke command validates the bundle identifier and manifest of a buil
 node mobile/smoke.mjs android path/to/app-release.apk
 node mobile/smoke.mjs ios path/to/Neko\ Flow.app
 ```
+
+The device smoke command performs an install and launch check against a running
+Android emulator or iOS simulator. It fails when the package cannot be installed
+or the application process cannot be started.
+
+```bash
+ANDROID_SERIAL=emulator-5554 node mobile/device-smoke.mjs android path/to/app-debug.apk
+IOS_SIMULATOR_UDID=YOUR_SIMULATOR_UDID node mobile/device-smoke.mjs ios path/to/Neko\ Flow.app
+```
+
+The CI mobile workflow runs both metadata checks and these install checks. An
+Android workflow boots an API 34 emulator. The iOS workflow boots the first
+available iPhone simulator. A physical Android or iPhone test still requires a
+connected device and its normal developer trust or signing setup.
