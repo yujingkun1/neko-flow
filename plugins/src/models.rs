@@ -16,6 +16,14 @@ pub struct MobileCapabilities {
     pub can_request_usage_permission: bool,
     pub can_read_active_app: bool,
     pub can_report_presence: bool,
+    #[serde(default)]
+    pub screen_time_available: bool,
+    #[serde(default)]
+    pub screen_time_authorized: bool,
+    #[serde(default)]
+    pub can_request_screen_time_authorization: bool,
+    #[serde(default)]
+    pub can_read_device_activity: bool,
     pub requires_user_action: bool,
     pub message: Option<String>,
 }

@@ -45,6 +45,15 @@ jobs:
         run: npm run tauri -- android init --ci --skip-targets-install
       - name: Build debug APK
         run: npm run tauri -- android build --debug --apk --split-per-abi --target aarch64 --target x86_64 --ci
+      - name: Smoke test APK manifests
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        run: |
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            node mobile/smoke.mjs android "$apk"
+          done
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -73,6 +82,13 @@ jobs:
         run: npm run tauri -- ios init --ci --skip-targets-install
       - name: Build iOS simulator app
         run: npm run tauri -- ios build --debug --target aarch64-sim --ci
+      - name: Smoke test iOS bundle
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        run: |
+          app=$(find src-tauri/gen/apple/build -type d -name '*.app' -print -quit)
+          test -n "$app"
+          node mobile/smoke.mjs ios "$app"
       - name: Upload simulator app
         uses: actions/upload-artifact@v4
         with:

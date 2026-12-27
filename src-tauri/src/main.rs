@@ -2,6 +2,8 @@
 
 mod activity_store;
 mod autostart;
+mod browser_bridge;
+mod steamworks_bridge;
 
 use serde::Serialize;
 use serde_json::json;
@@ -165,8 +167,29 @@ struct TrackingCapabilities {
     idle: bool,
     active_window: bool,
     browser_domain: bool,
+    keyboard_source: String,
+    keyboard_reason: Option<String>,
     source: String,
     reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyboardStatsSnapshot {
+    available: bool,
+    event_count: Option<u64>,
+    source: String,
+    inferred: bool,
+    reason: Option<String>,
+}
+
+fn keyboard_capability_reason() -> String {
+    match std::env::consts::OS {
+        "macos" => "需要 CGEventTap 与辅助功能权限才能统计真实键盘事件".to_string(),
+        "windows" => "需要 Windows low-level keyboard hook 才能统计真实键盘事件".to_string(),
+        "linux" => "需要 XInput/XRecord 或 evdev 权限才能统计真实键盘事件".to_string(),
+        _ => "当前平台未提供真实键盘事件计数".to_string(),
+    }
 }
 
 fn unavailable_mouse_position(source: &str, reason: &str) -> MousePositionSnapshot {
@@ -587,6 +610,17 @@ fn looks_like_browser(app: &str, title: &str) -> bool {
 }
 
 #[tauri::command]
+fn get_keyboard_stats() -> KeyboardStatsSnapshot {
+    KeyboardStatsSnapshot {
+        available: false,
+        event_count: None,
+        source: "idle-only".to_string(),
+        inferred: false,
+        reason: Some(keyboard_capability_reason()),
+    }
+}
+
+#[tauri::command]
 fn get_tracking_capabilities() -> TrackingCapabilities {
     let mouse = read_mouse_position();
     let active = read_active_window();
@@ -595,7 +629,8 @@ fn get_tracking_capabilities() -> TrackingCapabilities {
     let browser_domain = active
         .as_ref()
         .map(|(app, title)| looks_like_browser(app, title))
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || browser_bridge::get_browser_domain().domain.is_some();
     let mut reasons = Vec::new();
     if !mouse.available {
         if let Some(reason) = mouse.reason {
@@ -609,9 +644,11 @@ fn get_tracking_capabilities() -> TrackingCapabilities {
         reasons.push("活动窗口桥接不可用".to_string());
     }
     TrackingCapabilities {
-        // Keyboard events are inferred from native idle resets. This avoids a
-        // keylogger and works without storing key content.
-        keyboard: idle.is_some(),
+        // Native idle time is intentionally not reported as keyboard events.
+        // A true key count requires a platform event tap/hook and explicit user permission.
+        keyboard: false,
+        keyboard_source: "idle-only".to_string(),
+        keyboard_reason: Some(keyboard_capability_reason()),
         mouse: mouse.available,
         idle: idle.is_some(),
         active_window,
@@ -630,6 +667,8 @@ fn greet(name: &str) -> String {
 pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
+            #[cfg(desktop)]
+            browser_bridge::initialize(&app.handle()).map_err(std::io::Error::other)?;
             activity_store::initialize(&app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
@@ -640,6 +679,22 @@ pub fn run() {
             get_rich_presence_status,
             publish_rich_presence,
             get_tracking_capabilities,
+            get_keyboard_stats,
+            steamworks_bridge::get_steamworks_status,
+            steamworks_bridge::initialize_steamworks,
+            steamworks_bridge::shutdown_steamworks,
+            steamworks_bridge::unlock_steam_achievement,
+            steamworks_bridge::get_steam_achievement,
+            steamworks_bridge::set_steam_stat_int,
+            steamworks_bridge::set_steam_stat_float,
+            steamworks_bridge::get_steam_stat_int,
+            steamworks_bridge::get_steam_stat_float,
+            steamworks_bridge::store_steam_stats,
+            steamworks_bridge::read_steam_cloud,
+            steamworks_bridge::write_steam_cloud,
+            steamworks_bridge::delete_steam_cloud,
+            browser_bridge::get_browser_domain,
+            browser_bridge::get_browser_bridge_info,
             autostart::get_autostart_capabilities,
             autostart::set_autostart,
             activity_store::record_activity_sample,

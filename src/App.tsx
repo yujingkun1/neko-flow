@@ -55,7 +55,7 @@ import {
   type SharedFocusRuntime,
 } from './core/focusRuntime';
 import { closeCompanionWindow, getActivitySnapshot, getPlatformSnapshot, getTrackingCapabilities, openCompanionWindow, persistActivitySample, PlatformSnapshot, TrackingCapabilities } from './platform/runtime';
-import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission } from './platform/mobile';
+import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission, requestScreenTimeAuthorization } from './platform/mobile';
 import { FocusCard } from './components/FocusCard';
 import { FriendsView } from './components/FriendsView';
 import { PetRoom } from './components/PetRoom';
@@ -559,6 +559,15 @@ function App() {
     });
   };
 
+  const requestScreenTimeAccess = () => {
+    void requestScreenTimeAuthorization().then((capabilities) => {
+      if (capabilities) {
+        setMobileCapabilities(capabilities);
+        setToast(capabilities.screenTimeAuthorized ? 'Screen Time 已授权' : (capabilities.message ?? '请完成 Screen Time 授权'));
+      }
+    });
+  };
+
   const downloadEncryptedBackup = async () => {
     const passphrase = typeof window === 'undefined' ? '' : window.prompt('为加密备份设置密码（请妥善保存）') ?? '';
     if (!passphrase) return;
@@ -700,8 +709,8 @@ function App() {
         <div className="ignored-apps">{state.settings.ignoredApps.length === 0 ? <span className="ignored-empty">还没有加入应用</span> : state.settings.ignoredApps.map((appName) => <span className="ignored-chip" key={appName}>{appName}<button type="button" onClick={() => removeIgnoredApp(appName)} aria-label={`移除 ${appName}`}><X size={12} /></button></span>)}</div>
       </section>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
-      {trackingCapabilities && <section className="panel tracking-capability-panel"><div className="panel-heading"><div><span className="section-kicker">ACTIVITY BRIDGE</span><h3>系统追踪能力</h3></div><span className="platform-chip"><span className="status-dot" /> {trackingCapabilities.source}</span></div><div className="tracking-capability-grid"><span>键盘活动 <b>{trackingCapabilities.keyboard ? '可用' : '受限'}</b></span><span>鼠标活动 <b>{trackingCapabilities.mouse ? '可用' : '受限'}</b></span><span>空闲检测 <b>{trackingCapabilities.idle ? '可用' : '受限'}</b></span><span>网站域名 <b>{trackingCapabilities.browserDomain ? '可用' : '标题降级'}</b></span></div>{trackingCapabilities.reason && <p className="tracking-capability-note">{trackingCapabilities.reason}</p>}</section>}
-      {mobileCapabilities && <section className="panel native-capability-panel"><div className="platform-heading"><div><span className="section-kicker">NATIVE BRIDGE</span><h3>原生能力</h3></div><span className={`platform-chip ${mobileCapabilities.usagePermissionGranted ? '' : 'is-warn'}`}><span className="status-dot" /> {mobileCapabilities.platform}</span></div><div className="native-capability-copy"><p>{mobileCapabilities.message ?? (mobileCapabilities.canReadAppUsage ? '可以读取本机应用时长，并与好友状态保持同步。' : '当前保留在线状态和本机前后台能力。')}</p>{mobileCapabilities.canRequestUsagePermission && !mobileCapabilities.usagePermissionGranted && <button type="button" className="outline-action" onClick={requestUsageAccess}>打开使用情况授权</button>}</div><div className="native-capability-grid"><span>应用时长 <b>{mobileCapabilities.canReadAppUsage ? '可用' : '待授权'}</b></span><span>在线状态 <b>{mobileCapabilities.canReportPresence ? '可用' : '不可用'}</b></span><span>活跃应用 <b>{mobileCapabilities.canReadActiveApp ? '可用' : '受限'}</b></span></div></section>}
+      {trackingCapabilities && <section className="panel tracking-capability-panel"><div className="panel-heading"><div><span className="section-kicker">ACTIVITY BRIDGE</span><h3>系统追踪能力</h3></div><span className="platform-chip"><span className="status-dot" /> {trackingCapabilities.source}</span></div><div className="tracking-capability-grid"><span>键盘活动 <b>{trackingCapabilities.keyboard ? '可用' : '受限'}</b></span><span>鼠标活动 <b>{trackingCapabilities.mouse ? '可用' : '受限'}</b></span><span>空闲检测 <b>{trackingCapabilities.idle ? '可用' : '受限'}</b></span><span>网站域名 <b>{trackingCapabilities.browserDomain ? '已连接' : '标题降级'}</b></span></div>{trackingCapabilities.keyboardReason && <p className="tracking-capability-note">键盘统计：{trackingCapabilities.keyboardReason}</p>}{trackingCapabilities.reason && <p className="tracking-capability-note">{trackingCapabilities.reason}</p>}</section>}
+      {mobileCapabilities && <section className="panel native-capability-panel"><div className="platform-heading"><div><span className="section-kicker">NATIVE BRIDGE</span><h3>原生能力</h3></div><span className={`platform-chip ${mobileCapabilities.usagePermissionGranted || mobileCapabilities.screenTimeAuthorized ? '' : 'is-warn'}`}><span className="status-dot" /> {mobileCapabilities.platform}</span></div><div className="native-capability-copy"><p>{mobileCapabilities.message ?? (mobileCapabilities.canReadAppUsage ? '可以读取本机应用时长，并与好友状态保持同步。' : '当前保留在线状态和本机前后台能力。')}</p>{mobileCapabilities.canRequestUsagePermission && !mobileCapabilities.usagePermissionGranted && <button type="button" className="outline-action" onClick={requestUsageAccess}>打开使用情况授权</button>}{mobileCapabilities.canRequestScreenTimeAuthorization && !mobileCapabilities.screenTimeAuthorized && <button type="button" className="outline-action" onClick={requestScreenTimeAccess}>请求 Screen Time 授权</button>}</div><div className="native-capability-grid"><span>应用时长 <b>{mobileCapabilities.canReadAppUsage ? '可用' : '待授权'}</b></span><span>在线状态 <b>{mobileCapabilities.canReportPresence ? '可用' : '不可用'}</b></span><span>活跃应用 <b>{mobileCapabilities.canReadActiveApp ? '可用' : '受限'}</b></span><span>Screen Time <b>{mobileCapabilities.screenTimeAuthorized ? '已授权' : mobileCapabilities.screenTimeAvailable ? '待授权' : '不可用'}</b></span></div></section>}
       <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="outline-action" onClick={() => void downloadEncryptedBackup()}><LockKeyhole size={14} /> 导出加密备份</button><label className="outline-action backup-import-action"><Download size={14} /> 恢复加密备份<input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreEncryptedBackup(file); event.currentTarget.value = ''; }} /></label><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>
   );
@@ -716,7 +725,7 @@ function App() {
       <Sidebar activeView={activeView} onChange={setActiveView} petLevel={state.pet.level} />
       <main className="main-content">
         <header className="topbar">
-          <div className="mobile-brand"><span className="mobile-brand-mark">N</span><span>neko<span>flow</span></span></div>
+          <div className="mobile-brand"><span className="mobile-brand-mark">N</span><span>neko<span>flow</span></span><span className="mobile-page-title">{pageTitle[activeView]}</span></div>
           <div className="topbar-copy"><h1>{pageTitle[activeView]}</h1><p>{pageSubtitle[activeView]}</p></div>
           <div className="topbar-actions"><div className="date-stamp">{dateLabel}</div><button type="button" className="round-button" aria-label="搜索"><Search size={17} /></button><button type="button" className="round-button has-notice" aria-label="通知"><Bell size={17} /><span /></button><div className="user-avatar">J</div></div>
         </header>

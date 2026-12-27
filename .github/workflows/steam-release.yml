@@ -1,0 +1,55 @@
+name: Neko Flow Steam desktop build
+
+on:
+  workflow_dispatch:
+    inputs:
+      steam_app_id:
+        description: Steam App ID to pass to the real Steamworks adapter
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Steam build · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      NEKO_FLOW_STEAM_APP_ID: ${{ inputs.steam_app_id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Linux WebKit dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: npm ci
+      - name: Build Steamworks-enabled installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --ci --features steamworks-sdk
+          uploadWorkflowArtifacts: true
+          workflowArtifactNamePattern: neko-flow-steam-[version]-[platform]-[arch]-[bundle]
+
+      - name: Explain Steam runtime packaging
+        run: |
+          echo "Steam App ID ${NEKO_FLOW_STEAM_APP_ID} was supplied to this build workflow."
+          echo 'The desktop client still needs to be launched through Steam or initialize the adapter with this App ID at runtime.'
+          echo 'The Steamworks redistributables are supplied by the release owner and must be placed beside the app binary.'
+          echo 'If the Steam client or redistributables are missing, the app reports unavailable status instead of pretending to connect.'

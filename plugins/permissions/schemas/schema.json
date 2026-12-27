@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the get_capabilities command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_device_activity_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-device-activity-summary",
+          "markdownDescription": "Enables the get_device_activity_summary command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_device_activity_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-device-activity-summary",
+          "markdownDescription": "Denies the get_device_activity_summary command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_usage_summary command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-usage-summary",
@@ -317,6 +329,18 @@
           "type": "string",
           "const": "deny-get-usage-summary",
           "markdownDescription": "Denies the get_usage_summary command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the request_screen_time_authorization command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-screen-time-authorization",
+          "markdownDescription": "Enables the request_screen_time_authorization command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_screen_time_authorization command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-screen-time-authorization",
+          "markdownDescription": "Denies the request_screen_time_authorization command without any pre-configured scope."
         },
         {
           "description": "Enables the request_usage_permission command without any pre-configured scope.",
@@ -331,10 +355,10 @@
           "markdownDescription": "Denies the request_usage_permission command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-get-capabilities`\n- `allow-request-usage-permission`\n- `allow-get-usage-summary`",
+          "description": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-get-capabilities`\n- `allow-request-usage-permission`\n- `allow-get-usage-summary`\n- `allow-request-screen-time-authorization`\n- `allow-get-device-activity-summary`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-get-capabilities`\n- `allow-request-usage-permission`\n- `allow-get-usage-summary`"
+          "markdownDescription": "Default permissions for the plugin\n#### This default permission set includes:\n\n- `allow-get-capabilities`\n- `allow-request-usage-permission`\n- `allow-get-usage-summary`\n- `allow-request-screen-time-authorization`\n- `allow-get-device-activity-summary`"
         }
       ]
     }

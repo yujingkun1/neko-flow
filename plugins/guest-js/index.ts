@@ -7,6 +7,10 @@ export interface MobileCapabilities {
   canRequestUsagePermission: boolean;
   canReadActiveApp: boolean;
   canReportPresence: boolean;
+  screenTimeAvailable: boolean;
+  screenTimeAuthorized: boolean;
+  canRequestScreenTimeAuthorization: boolean;
+  canReadDeviceActivity: boolean;
   requiresUserAction: boolean;
   message?: string;
 }
@@ -36,6 +40,16 @@ export function requestUsagePermission(): Promise<MobileCapabilities> {
 
 export function getUsageSummary(startMs?: number, endMs?: number): Promise<UsageSummary> {
   return invoke('plugin:activity-probe|get_usage_summary', {
+    payload: { startMs, endMs },
+  });
+}
+
+export function requestScreenTimeAuthorization(): Promise<MobileCapabilities> {
+  return invoke('plugin:activity-probe|request_screen_time_authorization');
+}
+
+export function getDeviceActivitySummary(startMs?: number, endMs?: number): Promise<UsageSummary> {
+  return invoke('plugin:activity-probe|get_device_activity_summary', {
     payload: { startMs, endMs },
   });
 }

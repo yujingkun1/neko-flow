@@ -15,8 +15,17 @@ tauri = { version = "=2.6.0", features = [] }
 rusqlite = { version = "=0.31.0", features = ["bundled"] }
 tauri-plugin-activity-probe = { path = "../plugins" }
 
+# Steamworks is deliberately opt-in. The default desktop and mobile builds do
+# not load Steam's native runtime, so a standalone build remains usable outside
+# Steam. Enable `steamworks-sdk` only for the Steam distribution and ship the
+# matching Steamworks redistributables beside the binary.
+[target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies.steamworks]
+version = "=0.13.1"
+optional = true
+
 [target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies]
 tauri-plugin-global-shortcut = "=2.2.0"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+steamworks-sdk = ["dep:steamworks"]

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Neko Flow Browser Tracker",
+  "version": "0.1.0",
+  "description": "把当前标签页的 hostname 发送给本机 Neko Flow。不会读取路径、查询参数或页面内容。",
+  "permissions": [
+    "tabs",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:17879/*",
+    "http://localhost:17879/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Neko Flow 浏览器追踪"
+  },
+  "options_page": "options.html",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser-tracker@neko-flow.local",
+      "strict_min_version": "109.0"
+    }
+  }
+}

@@ -61,6 +61,30 @@ class ActivityProbePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(result)
     }
 
+    @Command
+    fun request_screen_time_authorization(invoke: Invoke) {
+        val result = capabilities()
+        result.put("message", "Android 使用 Usage Access。Screen Time / DeviceActivity 仅适用于 iOS")
+        invoke.resolve(result)
+    }
+
+    @Command
+    fun get_device_activity_summary(invoke: Invoke) {
+        val args = invoke.parseArgs(UsageSummaryArgs::class.java)
+        val endMs = args.endMs ?: System.currentTimeMillis()
+        val startMs = args.startMs ?: (endMs - 24 * 60 * 60 * 1000L)
+        invoke.resolve(
+            JSObject().apply {
+                put("startMs", startMs)
+                put("endMs", endMs)
+                put("totalSeconds", 0)
+                put("permissionGranted", false)
+                put("apps", JSONArray())
+                put("message", "Android 不提供 DeviceActivity。请使用 Usage Access 汇总")
+            },
+        )
+    }
+
     private fun capabilities(): JSObject {
         val granted = implementation.hasUsageAccess()
         return JSObject().apply {
@@ -70,6 +94,10 @@ class ActivityProbePlugin(private val activity: Activity) : Plugin(activity) {
             put("canRequestUsagePermission", true)
             put("canReadActiveApp", granted)
             put("canReportPresence", true)
+            put("screenTimeAvailable", false)
+            put("screenTimeAuthorized", false)
+            put("canRequestScreenTimeAuthorization", false)
+            put("canReadDeviceActivity", false)
             put("requiresUserAction", !granted)
             if (!granted) put("message", "Android 需要一次使用情况访问授权")
         }

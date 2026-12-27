@@ -20,8 +20,32 @@ export interface TrackingCapabilities {
   idle: boolean;
   activeWindow: boolean;
   browserDomain: boolean;
+  keyboardSource?: string;
+  keyboardReason?: string;
   source: string;
   reason?: string;
+}
+
+export interface KeyboardStatsSnapshot {
+  available: boolean;
+  eventCount?: number;
+  source: string;
+  inferred: boolean;
+  reason?: string;
+}
+
+export interface BrowserDomainSnapshot {
+  domain?: string;
+  updatedAt?: number;
+  available: boolean;
+  source: string;
+}
+
+export interface BrowserBridgeInfo {
+  port: number;
+  tokenFile: string;
+  configured: boolean;
+  originHint: string;
 }
 
 export interface MousePositionSnapshot {
@@ -80,6 +104,33 @@ export const getTrackingCapabilities = async (): Promise<TrackingCapabilities> =
       source: 'unknown',
       reason: '平台追踪能力探测失败',
     };
+  }
+};
+
+export const getKeyboardStats = async (): Promise<KeyboardStatsSnapshot> => {
+  if (!isTauri()) return { available: false, source: 'browser', inferred: false, reason: '浏览器预览无法读取系统键盘事件' };
+  try {
+    return await invoke<KeyboardStatsSnapshot>('get_keyboard_stats');
+  } catch {
+    return { available: false, source: 'unknown', inferred: false, reason: '系统键盘统计桥接不可用' };
+  }
+};
+
+export const getBrowserDomain = async (): Promise<BrowserDomainSnapshot> => {
+  if (!isTauri()) return { available: false, source: 'browser' };
+  try {
+    return await invoke<BrowserDomainSnapshot>('get_browser_domain');
+  } catch {
+    return { available: false, source: 'bridge-unavailable' };
+  }
+};
+
+export const getBrowserBridgeInfo = async (): Promise<BrowserBridgeInfo> => {
+  if (!isTauri()) return { port: 17879, tokenFile: '', configured: false, originHint: 'chrome-extension://* or moz-extension://*' };
+  try {
+    return await invoke<BrowserBridgeInfo>('get_browser_bridge_info');
+  } catch {
+    return { port: 17879, tokenFile: '', configured: false, originHint: 'chrome-extension://* or moz-extension://*' };
   }
 };
 

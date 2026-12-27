@@ -1,7 +1,7 @@
 [[permission]]
 identifier = "allow-activity-bridge"
 description = "Allows reading the privacy-safe desktop activity bridge capabilities."
-commands.allow = ["get_tracking_capabilities"]
+commands.allow = ["get_tracking_capabilities", "get_keyboard_stats"]
 
 [[permission]]
 identifier = "allow-rich-presence"

@@ -1,4 +1,4 @@
-import { getMousePosition, getPlatformSnapshot } from '../platform/runtime';
+import { getBrowserDomain, getMousePosition, getPlatformSnapshot } from '../platform/runtime';
 
 export interface ActivitySample {
   timestamp: string;
@@ -44,6 +44,7 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
   const onMouse = () => { mouseEvents = Math.min(10_000, mouseEvents + 1); };
   const sample = async () => {
     const platform = await getPlatformSnapshot();
+    const browserDomain = platform.isDesktopShell ? await getBrowserDomain() : undefined;
     const idleSeconds = platform.idleSeconds ?? 0;
     let globalInputEvents = 0;
     let globalMouseEvents = 0;
@@ -70,11 +71,18 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
       ? true
       : document.visibilityState === 'visible' && document.hasFocus();
     const appName = isActive ? (platform.activeApp ?? (platform.isDesktopShell ? '当前应用' : '浏览器会话')) : '离开桌面';
+    const bridgeDomain = browserDomain?.updatedAt && Date.now() - browserDomain.updatedAt < 60_000
+      ? browserDomain.domain
+      : undefined;
     onSample({
       timestamp: new Date().toISOString(),
       appName,
       windowTitle: platform.activeWindow,
-      siteDomain: isActive ? extractSiteDomain(platform.activeWindow, platform.activeApp) : undefined,
+      siteDomain: isActive
+        ? (bridgeDomain && BROWSER_APPS.test(platform.activeApp ?? '')
+          ? bridgeDomain
+          : extractSiteDomain(platform.activeWindow, platform.activeApp))
+        : undefined,
       isActive,
       isDesktopShell: platform.isDesktopShell,
       idleSeconds,

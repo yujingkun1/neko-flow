@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-browser-domain"
+description = "Allows reading the privacy-safe hostname received from the local browser extension bridge."
+commands.allow = ["get_browser_domain", "get_browser_bridge_info"]
+
+[[set]]
+identifier = "browser-bridge"
+description = "Allows Neko Flow to read the local browser hostname bridge status."
+permissions = ["allow-browser-domain"]

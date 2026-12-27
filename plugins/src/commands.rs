@@ -23,3 +23,18 @@ pub(crate) async fn get_usage_summary<R: Runtime>(
 ) -> Result<UsageSummary> {
     app.activity_probe().get_usage_summary(payload)
 }
+
+#[command]
+pub(crate) async fn request_screen_time_authorization<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<MobileCapabilities> {
+    app.activity_probe().request_screen_time_authorization()
+}
+
+#[command]
+pub(crate) async fn get_device_activity_summary<R: Runtime>(
+    app: AppHandle<R>,
+    payload: UsageSummaryRequest,
+) -> Result<UsageSummary> {
+    app.activity_probe().get_device_activity_summary(payload)
+}

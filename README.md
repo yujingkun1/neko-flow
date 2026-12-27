@@ -42,6 +42,10 @@ Neko Flow 会把应用时长和专注片段整理成一条当天时间轨迹。�
 
 ![时间轨迹与宠物小屋](docs/product-overview.svg)
 
+### 浏览器足迹（可选）
+
+安装仓库里的 Neko Flow 浏览器扩展后，时间轴可以显示当前网站的 hostname，例如 `github.com`。扩展只发送 hostname，不读取页面正文，也不会保存路径、查询参数或片段。没有安装扩展时，应用会继续使用活动窗口标题的降级识别，并在设置页标明当前状态。
+
 ## 选择你的陪伴者
 
 ![Neko Flow 宠物收藏](docs/pet-collection.svg)
@@ -72,6 +76,8 @@ Flow Index 会根据专注时长、电脑前活跃时长、空闲时长和完成
 桌面端使用 Tauri，Windows、macOS 和 Linux 共用同一套界面和核心逻辑。设置页支持登录时自动启动，macOS 使用 LaunchAgent，Linux 使用 XDG autostart，Windows 使用当前用户启动项。当前仓库已完成 macOS 桌面包的悬浮窗、拖动、置顶、关闭、重开、鼠标跟随和互动验收，Windows 使用 User32 鼠标与活动检测，Linux 使用 xdotool 检测并在 Wayland 受限时明确显示状态。
 
 Android 已接入使用情况访问桥接。iOS 保留专注、宠物和好友能力，应用使用统计会遵循系统权限边界。不同平台的权限提示会在设置页明确展示。
+
+Steam 版本提供可选的 Steamworks 适配层，可以接入成就、统计和 Steam Cloud。未从 Steam 启动或未配置 SDK 时，状态会显示为未连接。Discord Rich Presence 与 Steam 状态同步都保持可选，不会伪造在线状态。
 
 Windows、macOS 和 Linux 安装包，以及 Android APK 和 iOS 模拟器构建由 GitHub Actions 统一产出。移动端真实使用统计仍以 Android 使用情况授权和 iOS 系统能力为准。
 

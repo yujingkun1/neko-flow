@@ -27,6 +27,7 @@ export function TimelinePanel({ blocks, onOpen, compact = false, appUsage = [], 
         <div className="timeline-hours">{hours.map((hour) => <span key={hour}>{hour}:00</span>)}</div>
         <div className="timeline-lane">
           {hours.map((hour) => <i key={hour} style={{ left: `${((hour - 9) / 8) * 100}%` }} />)}
+          {blocks.length === 0 && <div className="timeline-lane-empty"><Activity size={16} /><span>还没有时间片段</span></div>}
           {blocks.map((block, index) => {
             const left = ((block.startHour - 9) / 8) * 100;
             const width = ((block.endHour - block.startHour) / 8) * 100;

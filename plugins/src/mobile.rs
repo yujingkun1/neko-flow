@@ -45,4 +45,19 @@ impl<R: Runtime> ActivityProbe<R> {
             .run_mobile_plugin("get_usage_summary", payload)
             .map_err(Into::into)
     }
+
+    pub fn request_screen_time_authorization(&self) -> crate::Result<MobileCapabilities> {
+        self.0
+            .run_mobile_plugin("request_screen_time_authorization", ())
+            .map_err(Into::into)
+    }
+
+    pub fn get_device_activity_summary(
+        &self,
+        payload: UsageSummaryRequest,
+    ) -> crate::Result<UsageSummary> {
+        self.0
+            .run_mobile_plugin("get_device_activity_summary", payload)
+            .map_err(Into::into)
+    }
 }

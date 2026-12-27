@@ -1,0 +1,176 @@
+name: Neko Flow mobile release
+
+on:
+  workflow_dispatch:
+    inputs:
+      require_signing:
+        description: Fail when platform signing credentials are not configured
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android release APK
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install dependencies
+        run: npm ci
+      - name: Initialize Android target
+        run: npm run tauri -- android init --ci --skip-targets-install
+      - name: Build release APKs
+        run: npm run tauri -- android build --release --apk --split-per-abi --target aarch64 --target x86_64 --ci
+      - name: Sign release APKs when credentials are configured
+        env:
+          REQUIRE_SIGNING: ${{ inputs.require_signing }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+          test "${#apks[@]}" -gt 0
+          signing_ready=true
+          for value in "$ANDROID_KEYSTORE_BASE64" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD"; do
+            [[ -n "$value" ]] || signing_ready=false
+          done
+          if [[ "$signing_ready" != true ]]; then
+            if [[ "$REQUIRE_SIGNING" == true ]]; then
+              echo 'Android signing requested but one or more ANDROID_* secrets are missing.' >&2
+              exit 1
+            fi
+            echo '::warning::Android APKs are release builds without a production keystore.'
+            exit 0
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/neko-flow-upload.keystore"
+          for apk in "${apks[@]}"; do
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
+              --ks "$RUNNER_TEMP/neko-flow-upload.keystore" \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              "$apk"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --min-sdk-version 23 "$apk"
+          done
+      - name: Smoke test release APK manifests
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        run: |
+          set -euo pipefail
+          while IFS= read -r apk; do
+            node mobile/smoke.mjs android "$apk"
+          done < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-android-release
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS release app
+    runs-on: macos-14
+    env:
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_PROVISION_PROFILE_BASE64: ${{ secrets.APPLE_PROVISION_PROFILE_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Install dependencies
+        run: npm ci
+      - name: Check iOS signing readiness
+        env:
+          REQUIRE_SIGNING: ${{ inputs.require_signing }}
+        run: |
+          set -euo pipefail
+          signing_ready=true
+          for value in "$APPLE_CERTIFICATE_BASE64" "$APPLE_CERTIFICATE_PASSWORD" "$APPLE_PROVISION_PROFILE_BASE64" "$APPLE_TEAM_ID"; do
+            [[ -n "$value" ]] || signing_ready=false
+          done
+          if [[ "$signing_ready" != true ]]; then
+            if [[ "$REQUIRE_SIGNING" == true ]]; then
+              echo 'iOS signing requested but APPLE_* secrets are missing.' >&2
+              exit 1
+            fi
+            echo '::warning::iOS build will be an unsigned simulator-compatible release artifact.'
+          fi
+          echo "IOS_SIGNING_READY=$signing_ready" >> "$GITHUB_ENV"
+      - name: Import iOS signing credentials
+        if: env.IOS_SIGNING_READY == 'true'
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/neko-flow-signing.keychain-db"
+          security create-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$RUNNER_TEMP/neko-flow-signing.p12"
+          security import "$RUNNER_TEMP/neko-flow-signing.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$APPLE_CERTIFICATE_PASSWORD" "$keychain"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$APPLE_PROVISION_PROFILE_BASE64" | base64 -D > "$RUNNER_TEMP/neko-flow.mobileprovision"
+          profile_uuid=$(security cms -D -i "$RUNNER_TEMP/neko-flow.mobileprovision" | plutil -extract UUID raw -o - -)
+          test -n "$profile_uuid"
+          cp "$RUNNER_TEMP/neko-flow.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+      - name: Initialize iOS target
+        run: npm run tauri -- ios init --ci --skip-targets-install
+      - name: Build signed iOS device app
+        if: env.IOS_SIGNING_READY == 'true'
+        env:
+          DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run tauri -- ios build --release --target aarch64 --ci
+      - name: Build unsigned iOS simulator app
+        if: env.IOS_SIGNING_READY != 'true'
+        run: npm run tauri -- ios build --release --target aarch64-sim --ci
+      - name: Smoke test iOS bundle
+        env:
+          NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
+        run: |
+          set -euo pipefail
+          app=$(find src-tauri/gen/apple/build -type d -name '*.app' -print -quit)
+          test -n "$app"
+          node mobile/smoke.mjs ios "$app"
+      - name: Upload iOS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-ios-release
+          path: src-tauri/gen/apple/build/**/*.app
+          if-no-files-found: error

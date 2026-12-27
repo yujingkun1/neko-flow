@@ -8,6 +8,10 @@ export interface MobileCapabilities {
   canRequestUsagePermission: boolean;
   canReadActiveApp: boolean;
   canReportPresence: boolean;
+  screenTimeAvailable: boolean;
+  screenTimeAuthorized: boolean;
+  canRequestScreenTimeAuthorization: boolean;
+  canReadDeviceActivity: boolean;
   requiresUserAction: boolean;
   message?: string;
 }
@@ -49,6 +53,29 @@ export async function getMobileUsageSummary(startMs?: number, endMs?: number): P
   if (!isTauri()) return undefined;
   try {
     return await invoke<MobileUsageSummary>('plugin:activity-probe|get_usage_summary', {
+      payload: { startMs, endMs },
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export async function requestScreenTimeAuthorization(): Promise<MobileCapabilities | undefined> {
+  if (!isTauri()) return undefined;
+  try {
+    return await invoke<MobileCapabilities>('plugin:activity-probe|request_screen_time_authorization');
+  } catch {
+    return undefined;
+  }
+}
+
+export async function getDeviceActivitySummary(
+  startMs?: number,
+  endMs?: number,
+): Promise<MobileUsageSummary | undefined> {
+  if (!isTauri()) return undefined;
+  try {
+    return await invoke<MobileUsageSummary>('plugin:activity-probe|get_device_activity_summary', {
       payload: { startMs, endMs },
     });
   } catch {

@@ -7,6 +7,8 @@ Default permissions for the plugin
 - `allow-get-capabilities`
 - `allow-request-usage-permission`
 - `allow-get-usage-summary`
+- `allow-request-screen-time-authorization`
+- `allow-get-device-activity-summary`
 
 ## Permission Table
 
@@ -46,6 +48,32 @@ Denies the get_capabilities command without any pre-configured scope.
 <tr>
 <td>
 
+`activity-probe:allow-get-device-activity-summary`
+
+</td>
+<td>
+
+Enables the get_device_activity_summary command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`activity-probe:deny-get-device-activity-summary`
+
+</td>
+<td>
+
+Denies the get_device_activity_summary command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `activity-probe:allow-get-usage-summary`
 
 </td>
@@ -65,6 +93,32 @@ Enables the get_usage_summary command without any pre-configured scope.
 <td>
 
 Denies the get_usage_summary command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`activity-probe:allow-request-screen-time-authorization`
+
+</td>
+<td>
+
+Enables the request_screen_time_authorization command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`activity-probe:deny-request-screen-time-authorization`
+
+</td>
+<td>
+
+Denies the request_screen_time_authorization command without any pre-configured scope.
 
 </td>
 </tr>
