@@ -181,8 +181,7 @@ jobs:
           set -euo pipefail
           app=''
           while IFS= read -r candidate; do
-            platforms=$(plutil -extract CFBundleSupportedPlatforms raw -o - "$candidate/Info.plist" 2>/dev/null || true)
-            if grep -q 'iPhoneSimulator' <<<"$platforms"; then
+            if plutil -p "$candidate/Info.plist" 2>/dev/null | grep -q 'iPhoneSimulator'; then
               app="$candidate"
               break
             fi
@@ -200,8 +199,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app=''
           while IFS= read -r candidate; do
-            platforms=$(plutil -extract CFBundleSupportedPlatforms raw -o - "$candidate/Info.plist" 2>/dev/null || true)
-            if grep -q 'iPhoneSimulator' <<<"$platforms"; then
+            if plutil -p "$candidate/Info.plist" 2>/dev/null | grep -q 'iPhoneSimulator'; then
               app="$candidate"
               break
             fi
