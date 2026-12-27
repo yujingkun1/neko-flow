@@ -38,10 +38,17 @@ try {
   await api('/v1/friends/requests', { method: 'POST', headers: auth(alice.token), body: JSON.stringify({ userId: bob.user.id }) });
   const retry = await api('/v1/friends/requests', { headers: auth(bob.token) });
   await api(`/v1/friends/requests/${retry.requests[0].id}`, { method: 'POST', headers: auth(bob.token), body: JSON.stringify({ action: 'accept' }) });
-  await api('/v1/interactions', { method: 'POST', headers: auth(alice.token), body: JSON.stringify({ toUserId: bob.user.id, type: 'cheer', message: '加油' }) });
+  await api('/v1/presence', {
+    method: 'POST',
+    headers: auth(alice.token),
+    body: JSON.stringify({ focusStatus: 'running', petLevel: 4, petMood: 'focused', todayFocusMinutes: 32, petState: { species: 'mimi', hunger: 61, affection: 17, energy: 84, coins: 123, action: 'focus' } }),
+  });
+  const bobBeforeInteraction = await api('/v1/me', { headers: auth(bob.token) });
+  const interactionResult = await api('/v1/interactions', { method: 'POST', headers: auth(alice.token), body: JSON.stringify({ toUserId: bob.user.id, type: 'cheer', message: '加油' }) });
+  const bobAfterInteraction = await api('/v1/me', { headers: auth(bob.token) });
   const friends = await api('/v1/friends', { headers: auth(bob.token) });
   const interactions = await api('/v1/interactions', { headers: auth(bob.token) });
-  if (friends.friends.length !== 1 || interactions.interactions[0].type !== 'cheer') throw new Error('social smoke assertion failed');
+  if (friends.friends.length !== 1 || friends.friends[0].pet.species !== 'mimi' || interactions.interactions[0].type !== 'cheer' || interactionResult.petState.affection <= bobBeforeInteraction.user.pet.affection || bobAfterInteraction.user.pet.affection <= bobBeforeInteraction.user.pet.affection || bobAfterInteraction.user.pet.action !== 'cheer') throw new Error('social smoke assertion failed');
   console.log('social smoke passed');
 } finally {
   child.kill('SIGTERM');

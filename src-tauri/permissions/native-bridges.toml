@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-activity-bridge"
+description = "Allows reading the privacy-safe desktop activity bridge capabilities."
+commands.allow = ["get_tracking_capabilities"]
+
+[[permission]]
+identifier = "allow-rich-presence"
+description = "Allows publishing optional Discord and Steam rich presence through local bridges."
+commands.allow = ["get_rich_presence_status", "publish_rich_presence"]
+
+[[set]]
+identifier = "native-bridges"
+description = "Allows Neko Flow to inspect desktop activity capabilities and publish optional rich presence."
+permissions = ["allow-activity-bridge", "allow-rich-presence"]

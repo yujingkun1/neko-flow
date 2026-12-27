@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-get-autostart-capabilities"
+description = "Allows reading the platform autostart capability and current status."
+commands.allow = ["get_autostart_capabilities"]
+
+[[permission]]
+identifier = "allow-set-autostart"
+description = "Allows enabling or disabling Neko Flow autostart for the current user."
+commands.allow = ["set_autostart"]
+
+[[set]]
+identifier = "autostart"
+description = "Allows reading and changing the current user's Neko Flow autostart setting."
+permissions = ["allow-get-autostart-capabilities", "allow-set-autostart"]

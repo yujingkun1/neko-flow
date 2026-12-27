@@ -26,7 +26,14 @@ db.exec(`
     focus_status TEXT NOT NULL DEFAULT 'idle',
     pet_level INTEGER NOT NULL DEFAULT 1,
     pet_mood TEXT NOT NULL DEFAULT 'content',
-    today_focus_minutes INTEGER NOT NULL DEFAULT 0
+    today_focus_minutes INTEGER NOT NULL DEFAULT 0,
+    pet_species TEXT NOT NULL DEFAULT 'mochi',
+    pet_hunger INTEGER NOT NULL DEFAULT 100,
+    pet_affection INTEGER NOT NULL DEFAULT 0,
+    pet_energy INTEGER NOT NULL DEFAULT 100,
+    pet_coins INTEGER NOT NULL DEFAULT 0,
+    pet_action TEXT NOT NULL DEFAULT 'idle',
+    pet_action_at TEXT
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -62,6 +69,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_interactions_to_user ON interactions(to_user_id, created_at);
 `);
 
+// Keep upgrades in-place for databases created by older releases.
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map((column) => column.name));
+const addUserColumn = (name, definition) => {
+  if (!userColumns.has(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${definition}`);
+};
+addUserColumn('pet_species', "TEXT NOT NULL DEFAULT 'mochi'");
+addUserColumn('pet_hunger', 'INTEGER NOT NULL DEFAULT 100');
+addUserColumn('pet_affection', 'INTEGER NOT NULL DEFAULT 0');
+addUserColumn('pet_energy', 'INTEGER NOT NULL DEFAULT 100');
+addUserColumn('pet_coins', 'INTEGER NOT NULL DEFAULT 0');
+addUserColumn('pet_action', "TEXT NOT NULL DEFAULT 'idle'");
+addUserColumn('pet_action_at', 'TEXT');
+
 const streams = new Map();
 const allowedInteractionTypes = new Set(['wave', 'cheer', 'gift', 'poke']);
 
@@ -93,6 +113,15 @@ const publicUser = (user) => ({
   todayFocusMinutes: user.today_focus_minutes,
   lastSeenAt: user.last_seen_at,
   online: isOnline(user.last_seen_at),
+  pet: {
+    species: user.pet_species ?? 'mochi',
+    hunger: Number(user.pet_hunger ?? 100),
+    affection: Number(user.pet_affection ?? 0),
+    energy: Number(user.pet_energy ?? 100),
+    coins: Number(user.pet_coins ?? 0),
+    action: user.pet_action ?? 'idle',
+    actionAt: user.pet_action_at ?? undefined,
+  },
 });
 
 const tokenFromRequest = (req) => {
@@ -137,6 +166,9 @@ const addStream = (userId, response) => {
     if (current.size === 0) streams.delete(userId);
   };
 };
+
+const friendIds = (userId) => db.prepare('SELECT friend_id FROM friendships WHERE user_id = ?').all(userId).map((row) => row.friend_id);
+const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
 
 const requireUser = (req, res) => {
   const user = authenticatedUser(req);
@@ -211,11 +243,20 @@ const server = createServer(async (req, res) => {
       const focusStatus = ['idle', 'running', 'paused', 'finished'].includes(body.focusStatus) ? body.focusStatus : 'idle';
       const petLevel = Math.max(1, Math.min(999, Number(body.petLevel) || 1));
       const todayFocusMinutes = Math.max(0, Math.min(1440, Number(body.todayFocusMinutes) || 0));
+      const incomingPet = body.petState && typeof body.petState === 'object' ? body.petState : {};
+      const petSpecies = ['mochi', 'mimi', 'momo', 'yuki', 'kumo', 'poyo', 'custom'].includes(String(incomingPet.species)) ? String(incomingPet.species) : 'mochi';
+      const petHunger = clamp(Number(incomingPet.hunger) || 0, 0, 100);
+      const petAffection = clamp(Number(incomingPet.affection) || 0, 0, 9999);
+      const petEnergy = clamp(Number(incomingPet.energy) || 0, 0, 100);
+      const petCoins = clamp(Number(incomingPet.coins) || 0, 0, 999999);
+      const petAction = String(incomingPet.action ?? 'idle').slice(0, 24) || 'idle';
       const updatedAt = nowIso();
       db.prepare(
-        `UPDATE users SET last_seen_at = ?, focus_status = ?, pet_level = ?, pet_mood = ?, today_focus_minutes = ? WHERE id = ?`,
-      ).run(updatedAt, focusStatus, petLevel, String(body.petMood ?? 'content').slice(0, 24), todayFocusMinutes, user.id);
-      json(res, 200, { user: publicUser(getUserById(user.id)) });
+        `UPDATE users SET last_seen_at = ?, focus_status = ?, pet_level = ?, pet_mood = ?, today_focus_minutes = ?, pet_species = ?, pet_hunger = ?, pet_affection = ?, pet_energy = ?, pet_coins = ?, pet_action = ?, pet_action_at = ? WHERE id = ?`,
+      ).run(updatedAt, focusStatus, petLevel, String(body.petMood ?? 'content').slice(0, 24), todayFocusMinutes, petSpecies, petHunger, petAffection, petEnergy, petCoins, petAction, updatedAt, user.id);
+      const updatedUser = publicUser(getUserById(user.id));
+      for (const friendId of friendIds(user.id)) emit(friendId, 'presence', { user: updatedUser });
+      json(res, 200, { user: updatedUser });
       return;
     }
 
@@ -360,8 +401,26 @@ const server = createServer(async (req, res) => {
       db.prepare(
         `INSERT INTO interactions(id, from_user_id, to_user_id, type, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       ).run(interaction.id, user.id, target.id, interaction.type, interaction.message, interaction.createdAt);
-      emit(target.id, 'interaction', { ...interaction, from: publicUser(user) });
-      json(res, 201, interaction);
+      const deltas = {
+        gift: { hunger: 14, affection: 3, energy: 2, action: 'eat' },
+        poke: { hunger: 0, affection: 1, energy: -4, action: 'play' },
+        wave: { hunger: 0, affection: 1, energy: 0, action: 'wave' },
+        cheer: { hunger: 0, affection: 2, energy: 4, action: 'cheer' },
+      }[type] ?? { hunger: 0, affection: 0, energy: 0, action: 'idle' };
+      db.prepare(`UPDATE users SET pet_hunger = ?, pet_affection = ?, pet_energy = ?, pet_action = ?, pet_action_at = ? WHERE id = ?`).run(
+        clamp(Number(target.pet_hunger ?? 100) + deltas.hunger, 0, 100),
+        clamp(Number(target.pet_affection ?? 0) + deltas.affection, 0, 9999),
+        clamp(Number(target.pet_energy ?? 100) + deltas.energy, 0, 100),
+        deltas.action,
+        interaction.createdAt,
+        target.id,
+      );
+      const updatedTarget = publicUser(getUserById(target.id));
+      emit(target.id, 'interaction', { ...interaction, from: publicUser(user), petState: updatedTarget.pet });
+      for (const friendId of friendIds(target.id)) {
+        if (friendId !== user.id) emit(friendId, 'presence', { user: updatedTarget });
+      }
+      json(res, 201, { ...interaction, petState: updatedTarget.pet });
       return;
     }
 

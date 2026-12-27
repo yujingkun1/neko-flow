@@ -10,6 +10,7 @@ import {
   Monitor,
   MoreHorizontal,
   MousePointer2,
+  Power,
   PauseCircle,
   Plus,
   Radar,
@@ -53,7 +54,7 @@ import {
   type FocusMode,
   type SharedFocusRuntime,
 } from './core/focusRuntime';
-import { closeCompanionWindow, getActivitySnapshot, getPlatformSnapshot, openCompanionWindow, persistActivitySample, PlatformSnapshot } from './platform/runtime';
+import { closeCompanionWindow, getActivitySnapshot, getPlatformSnapshot, getTrackingCapabilities, openCompanionWindow, persistActivitySample, PlatformSnapshot, TrackingCapabilities } from './platform/runtime';
 import { getMobileCapabilities, getMobileUsageSummary, MobileCapabilities, requestMobileUsagePermission } from './platform/mobile';
 import { FocusCard } from './components/FocusCard';
 import { FriendsView } from './components/FriendsView';
@@ -67,6 +68,8 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { UsageBars } from './components/UsageBars';
 import { FlowTrend } from './components/FlowTrend';
 import { TaskReminderPanel } from './components/TaskReminderPanel';
+import { RichPresencePanel } from './components/RichPresencePanel';
+import { getAutostartCapabilities, setAutostart, type AutostartCapabilities } from './platform/autostart';
 
 function formatDayLabel(date = new Date()): string {
   return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
@@ -114,6 +117,7 @@ function recordIdleSample(state: AppState, sample: ActivitySample): AppState {
 function activityLabel(sample: ActivitySample, privacyMode: boolean): string {
   if (privacyMode || !sample.windowTitle || sample.appName === '离开桌面') return sample.appName;
   if (!/(chrome|chromium|safari|firefox|edge|浏览器)/i.test(sample.appName)) return sample.appName;
+  if (sample.siteDomain) return `${sample.appName} · ${sample.siteDomain}`;
   const title = sample.windowTitle.replace(/\s+[-—|·]\s+(Google Chrome|Chromium|Safari|Firefox|Microsoft Edge)$/i, '').trim();
   return title ? `${sample.appName} · ${title.slice(0, 64)}` : sample.appName;
 }
@@ -126,6 +130,8 @@ function App() {
   const [toast, setToast] = useState<string>();
   const [platform, setPlatform] = useState<PlatformSnapshot>();
   const [mobileCapabilities, setMobileCapabilities] = useState<MobileCapabilities>();
+  const [autostartCapabilities, setAutostartCapabilities] = useState<AutostartCapabilities>();
+  const [trackingCapabilities, setTrackingCapabilities] = useState<TrackingCapabilities>();
   const [flowHistory, setFlowHistory] = useState<DailyFlowSnapshot[]>(() => loadFlowHistory());
   const [lastActivity, setLastActivity] = useState('正在读取活动状态');
   const [ignoredAppDraft, setIgnoredAppDraft] = useState('');
@@ -212,6 +218,9 @@ function App() {
       }
       const capabilities = await getMobileCapabilities();
       if (capabilities) setMobileCapabilities(capabilities);
+      const autostart = await getAutostartCapabilities();
+      setAutostartCapabilities(autostart);
+      setTrackingCapabilities(await getTrackingCapabilities());
       if (!nextPlatform.isDesktopShell && capabilities?.canReadAppUsage) {
         const start = new Date();
         start.setHours(0, 0, 0, 0);
@@ -251,6 +260,7 @@ function App() {
             appName: trackedAppName,
             seconds: 15,
             active: true,
+            siteDomain: settings.privacyMode ? undefined : sample.siteDomain,
           }).then((snapshot) => {
             if (snapshot) {
               setState((current) => mergeSampleCounters(applyActivityAggregate(current, snapshot), sample));
@@ -270,6 +280,7 @@ function App() {
           appName: '离开桌面',
           seconds: 15,
           active: false,
+          siteDomain: undefined,
         }).then((snapshot) => {
           if (snapshot) setState((current) => mergeSampleCounters(applyActivityAggregate(current, snapshot), sample));
           else setState((current) => recordIdleSample(current, sample));
@@ -454,6 +465,20 @@ function App() {
     }
     void closeCompanionWindow();
     setToast('桌面伴侣模式已关闭');
+  };
+
+  const toggleAutostart = async () => {
+    if (!autostartCapabilities?.supported) {
+      setToast(autostartCapabilities?.reason ?? '当前平台不支持自动启动');
+      return;
+    }
+    try {
+      const next = await setAutostart(!autostartCapabilities.enabled);
+      setAutostartCapabilities(next);
+      setToast(next.enabled ? '已开启登录时自动启动' : '已关闭登录时自动启动');
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : '自动启动设置失败');
+    }
   };
 
   const toggleTaskReminder = () => {
@@ -648,6 +673,7 @@ function App() {
         <SettingRow icon={LockKeyhole} label="隐私模式" description="只保存应用名称和时长，不记录窗口标题。" checked={state.settings.privacyMode} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, privacyMode: !current.settings.privacyMode } }))} />
         <SettingRow icon={Bell} label="任务提醒" description="在需要休息或下一轮开始时提醒你。" checked={state.settings.autoStart} onToggle={toggleTaskReminder} />
         <SettingRow icon={Monitor} label="桌面伴侣模式" description="打开一个轻量的悬浮宠物窗口。桌面端将支持置顶与多屏。" checked={state.settings.showOverlay} onToggle={toggleCompanion} />
+        <SettingRow icon={Power} label="登录时自动启动" description={autostartCapabilities?.supported ? `${autostartCapabilities.mechanism ?? '系统设置'} · ${autostartCapabilities.location ?? '本机'}` : autostartCapabilities?.reason ?? '正在检测系统支持情况'} checked={Boolean(autostartCapabilities?.enabled)} onToggle={() => { void toggleAutostart(); }} />
         <SettingRow icon={Cloud} label="声音反馈" description="完成专注、喂食和升级时播放轻提示音。" checked={state.settings.soundEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, soundEnabled: !current.settings.soundEnabled } }))} />
         <SettingRow icon={Radar} label="活动记录" description="按 15 秒采样应用名称和活跃时长，可随时暂停。" checked={state.settings.activityTrackingEnabled} onToggle={() => setState((current) => ({ ...current, settings: { ...current.settings, activityTrackingEnabled: !current.settings.activityTrackingEnabled } }))} />
       </div>
@@ -657,6 +683,7 @@ function App() {
         onComplete={completeTaskReminderLocal}
         onRemove={removeTaskReminderLocal}
       />
+      <RichPresencePanel focusStatus={focusStatus} petName={state.pet.name} level={state.pet.level} />
       <section className="panel privacy-panel">
         <div className="panel-heading"><div><span className="section-kicker">PRIVATE LIST</span><h3>隐私黑名单</h3></div><Radar size={18} /></div>
         <p className="privacy-panel-copy">加入黑名单的应用不会进入时长统计和时间轴，规则只保存在本机。</p>
@@ -664,6 +691,7 @@ function App() {
         <div className="ignored-apps">{state.settings.ignoredApps.length === 0 ? <span className="ignored-empty">还没有加入应用</span> : state.settings.ignoredApps.map((appName) => <span className="ignored-chip" key={appName}>{appName}<button type="button" onClick={() => removeIgnoredApp(appName)} aria-label={`移除 ${appName}`}><X size={12} /></button></span>)}</div>
       </section>
       <section className="panel platform-panel"><div className="platform-heading"><div><span className="section-kicker">RUNTIME</span><h3>当前运行环境</h3></div><span className="platform-chip"><span className="status-dot" /> 已连接</span></div><div className="platform-details"><div><span>平台</span><b>{platform?.platform ?? '检测中…'}</b></div><div><span>模式</span><b>{platform?.isDesktopShell ? '桌面壳' : '浏览器预览'}</b></div><div><span>状态</span><b>{lastActivity}</b></div></div></section>
+      {trackingCapabilities && <section className="panel tracking-capability-panel"><div className="panel-heading"><div><span className="section-kicker">ACTIVITY BRIDGE</span><h3>系统追踪能力</h3></div><span className="platform-chip"><span className="status-dot" /> {trackingCapabilities.source}</span></div><div className="tracking-capability-grid"><span>键盘活动 <b>{trackingCapabilities.keyboard ? '可用' : '受限'}</b></span><span>鼠标活动 <b>{trackingCapabilities.mouse ? '可用' : '受限'}</b></span><span>空闲检测 <b>{trackingCapabilities.idle ? '可用' : '受限'}</b></span><span>网站域名 <b>{trackingCapabilities.browserDomain ? '可用' : '标题降级'}</b></span></div>{trackingCapabilities.reason && <p className="tracking-capability-note">{trackingCapabilities.reason}</p>}</section>}
       {mobileCapabilities && <section className="panel native-capability-panel"><div className="platform-heading"><div><span className="section-kicker">NATIVE BRIDGE</span><h3>原生能力</h3></div><span className={`platform-chip ${mobileCapabilities.usagePermissionGranted ? '' : 'is-warn'}`}><span className="status-dot" /> {mobileCapabilities.platform}</span></div><div className="native-capability-copy"><p>{mobileCapabilities.message ?? (mobileCapabilities.canReadAppUsage ? '可以读取本机应用时长，并与好友状态保持同步。' : '当前保留在线状态和本机前后台能力。')}</p>{mobileCapabilities.canRequestUsagePermission && !mobileCapabilities.usagePermissionGranted && <button type="button" className="outline-action" onClick={requestUsageAccess}>打开使用情况授权</button>}</div><div className="native-capability-grid"><span>应用时长 <b>{mobileCapabilities.canReadAppUsage ? '可用' : '待授权'}</b></span><span>在线状态 <b>{mobileCapabilities.canReportPresence ? '可用' : '不可用'}</b></span><span>活跃应用 <b>{mobileCapabilities.canReadActiveApp ? '可用' : '受限'}</b></span></div></section>}
       <div className="settings-actions"><button type="button" className="outline-action" onClick={() => { exportState(state); setToast('本地数据已导出'); }}><Download size={14} /> 导出本地数据</button><button type="button" className="outline-action" onClick={() => void downloadEncryptedBackup()}><LockKeyhole size={14} /> 导出加密备份</button><label className="outline-action backup-import-action"><Download size={14} /> 恢复加密备份<input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreEncryptedBackup(file); event.currentTarget.value = ''; }} /></label><button type="button" className="reset-button" onClick={() => { setState(createInitialState()); setToast('已恢复演示数据'); }}>恢复演示数据</button></div>
     </div>

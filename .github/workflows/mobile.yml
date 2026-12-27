@@ -32,7 +32,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
       - name: Install Android SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -42,12 +44,13 @@ jobs:
       - name: Initialize Android target
         run: npm run tauri -- android init --ci --skip-targets-install
       - name: Build debug APK
-        run: npm run tauri -- android build --debug --apk --target aarch64 --ci
+        run: npm run tauri -- android build --debug --apk --split-per-abi --target aarch64 --target x86_64 --ci
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: neko-flow-android-debug
+          name: neko-flow-android-debug-apk
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
 
   ios:
     name: iOS simulator build
@@ -75,3 +78,4 @@ jobs:
         with:
           name: neko-flow-ios-simulator
           path: src-tauri/gen/apple/build/**/*.app
+          if-no-files-found: error

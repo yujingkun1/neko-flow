@@ -1,9 +1,137 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod activity_store;
+mod autostart;
 
 use serde::Serialize;
+use serde_json::json;
+use std::io::{Read, Write};
 use std::process::Command;
+use std::time::Duration;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RichPresenceStatus {
+    provider: String,
+    available: bool,
+    configured: bool,
+    message: String,
+}
+
+fn rich_presence_status(
+    provider: &str,
+    available: bool,
+    configured: bool,
+    message: &str,
+) -> RichPresenceStatus {
+    RichPresenceStatus {
+        provider: provider.to_string(),
+        available,
+        configured,
+        message: message.to_string(),
+    }
+}
+
+fn discord_ipc_paths() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        return (0..10)
+            .map(|index| format!("\\\\?\\pipe\\discord-ipc-{index}"))
+            .collect();
+    }
+    #[cfg(not(windows))]
+    {
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
+        return (0..10)
+            .map(|index| format!("{runtime}/discord-ipc-{index}"))
+            .chain((0..10).map(|index| format!("/tmp/discord-ipc-{index}")))
+            .collect();
+    }
+}
+
+fn discord_frame(opcode: u32, value: &serde_json::Value) -> Vec<u8> {
+    let body = serde_json::to_vec(value).unwrap_or_default();
+    let mut frame = Vec::with_capacity(body.len() + 8);
+    frame.extend_from_slice(&opcode.to_le_bytes());
+    frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&body);
+    frame
+}
+
+fn publish_discord_presence(
+    details: &str,
+    state: &str,
+    started_at: Option<u64>,
+) -> Result<(), String> {
+    let client_id = std::env::var("NEKO_FLOW_DISCORD_CLIENT_ID")
+        .map_err(|_| "未配置 NEKO_FLOW_DISCORD_CLIENT_ID".to_string())?;
+    let activity = if details.is_empty() && state.is_empty() {
+        serde_json::Value::Null
+    } else {
+        let mut activity = json!({ "details": details, "state": state, "instance": false });
+        if let Some(start) = started_at {
+            activity["timestamps"] = json!({ "start": start });
+        }
+        activity
+    };
+    let payload = json!({ "cmd": "SET_ACTIVITY", "args": { "pid": std::process::id(), "activity": activity }, "nonce": format!("neko-{}", std::process::id()) });
+    let handshake = discord_frame(0, &json!({ "v": 1, "client_id": client_id }));
+    let command = discord_frame(1, &payload);
+    for path in discord_ipc_paths() {
+        #[cfg(unix)]
+        let mut stream = match std::os::unix::net::UnixStream::connect(&path) {
+            Ok(stream) => stream,
+            Err(_) => continue,
+        };
+        #[cfg(windows)]
+        let mut stream = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
+            Ok(stream) => stream,
+            Err(_) => continue,
+        };
+        #[cfg(unix)]
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+        stream
+            .write_all(&handshake)
+            .map_err(|error| error.to_string())?;
+        let mut header = [0_u8; 8];
+        let _ = stream.read_exact(&mut header);
+        stream
+            .write_all(&command)
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    Err("没有找到 Discord IPC 客户端".to_string())
+}
+
+fn publish_steam_bridge(details: &str, state: &str, started_at: Option<u64>) -> Result<(), String> {
+    let url = std::env::var("NEKO_FLOW_STEAM_RPC_URL")
+        .map_err(|_| "未配置 NEKO_FLOW_STEAM_RPC_URL".to_string())?;
+    let payload = json!({ "appId": std::env::var("NEKO_FLOW_STEAM_APP_ID").ok(), "details": details, "state": state, "startedAt": started_at });
+    let output = Command::new("curl")
+        .args([
+            "-fsS",
+            "--max-time",
+            "2",
+            "-X",
+            "POST",
+            &url,
+            "-H",
+            "content-type: application/json",
+            "--data",
+            &payload.to_string(),
+        ])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("Steam 状态桥接返回错误".to_string())
+    }
+}
 
 #[cfg(desktop)]
 use tauri::Emitter;
@@ -25,6 +153,18 @@ struct MousePositionSnapshot {
     x: f64,
     y: f64,
     available: bool,
+    source: String,
+    reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackingCapabilities {
+    keyboard: bool,
+    mouse: bool,
+    idle: bool,
+    active_window: bool,
+    browser_domain: bool,
     source: String,
     reason: Option<String>,
 }
@@ -377,6 +517,111 @@ fn get_mouse_position() -> MousePositionSnapshot {
 }
 
 #[tauri::command]
+fn get_rich_presence_status(provider: String) -> RichPresenceStatus {
+    match provider.as_str() {
+        "discord" => {
+            let configured = std::env::var("NEKO_FLOW_DISCORD_CLIENT_ID").is_ok();
+            rich_presence_status(
+                "discord",
+                false,
+                configured,
+                if configured {
+                    "等待 Discord 客户端 IPC"
+                } else {
+                    "设置 NEKO_FLOW_DISCORD_CLIENT_ID 后启用"
+                },
+            )
+        }
+        "steam" => {
+            let configured = std::env::var("NEKO_FLOW_STEAM_RPC_URL").is_ok()
+                || std::env::var("NEKO_FLOW_STEAM_APP_ID").is_ok();
+            rich_presence_status(
+                "steam",
+                false,
+                configured,
+                if configured {
+                    "等待 Steam 状态桥接"
+                } else {
+                    "设置 NEKO_FLOW_STEAM_RPC_URL 后启用"
+                },
+            )
+        }
+        _ => rich_presence_status(&provider, false, false, "未知状态提供方"),
+    }
+}
+
+#[tauri::command]
+fn publish_rich_presence(
+    provider: String,
+    details: String,
+    state: String,
+    started_at: Option<u64>,
+) -> RichPresenceStatus {
+    let result = match provider.as_str() {
+        "discord" => publish_discord_presence(&details, &state, started_at),
+        "steam" => publish_steam_bridge(&details, &state, started_at),
+        _ => Err("未知状态提供方".to_string()),
+    };
+    match result {
+        Ok(()) => rich_presence_status(&provider, true, true, "状态已同步"),
+        Err(message) => rich_presence_status(&provider, false, false, &message),
+    }
+}
+
+fn looks_like_browser(app: &str, title: &str) -> bool {
+    let value = format!("{app} {title}").to_lowercase();
+    [
+        "chrome",
+        "chromium",
+        "firefox",
+        "safari",
+        "edge",
+        "brave",
+        "arc",
+        "opera",
+        "vivaldi",
+        "浏览器",
+    ]
+    .iter()
+    .any(|keyword| value.contains(keyword))
+}
+
+#[tauri::command]
+fn get_tracking_capabilities() -> TrackingCapabilities {
+    let mouse = read_mouse_position();
+    let active = read_active_window();
+    let idle = read_idle_seconds();
+    let active_window = active.is_some();
+    let browser_domain = active
+        .as_ref()
+        .map(|(app, title)| looks_like_browser(app, title))
+        .unwrap_or(false);
+    let mut reasons = Vec::new();
+    if !mouse.available {
+        if let Some(reason) = mouse.reason {
+            reasons.push(reason);
+        }
+    }
+    if idle.is_none() {
+        reasons.push("系统空闲时间桥接不可用".to_string());
+    }
+    if !active_window {
+        reasons.push("活动窗口桥接不可用".to_string());
+    }
+    TrackingCapabilities {
+        // Keyboard events are inferred from native idle resets. This avoids a
+        // keylogger and works without storing key content.
+        keyboard: idle.is_some(),
+        mouse: mouse.available,
+        idle: idle.is_some(),
+        active_window,
+        browser_domain,
+        source: std::env::consts::OS.to_string(),
+        reason: (!reasons.is_empty()).then(|| reasons.join("；")),
+    }
+}
+
+#[tauri::command]
 fn greet(name: &str) -> String {
     format!("Welcome back, {name}")
 }
@@ -392,6 +637,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_platform_snapshot,
             get_mouse_position,
+            get_rich_presence_status,
+            publish_rich_presence,
+            get_tracking_capabilities,
+            autostart::get_autostart_capabilities,
+            autostart::set_autostart,
             activity_store::record_activity_sample,
             activity_store::get_activity_snapshot,
             greet

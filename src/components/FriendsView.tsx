@@ -64,6 +64,10 @@ export function FriendsView({ state, focusStatus }: FriendsViewProps) {
       if (event === 'interaction') {
         setInteractions((current) => [{ ...(payload as SocialInteraction), createdAt: new Date().toISOString() }, ...current].slice(0, 30));
       }
+      if (event === 'presence') {
+        const nextUser = (payload as { user?: SocialUser }).user;
+        if (nextUser) setFriends((current) => current.map((friend) => friend.id === nextUser.id ? nextUser : friend));
+      }
       void refresh();
     }, controller.signal).catch(() => undefined);
     const timer = window.setInterval(() => {
@@ -83,12 +87,20 @@ export function FriendsView({ state, focusStatus }: FriendsViewProps) {
         petLevel: state.pet.level,
         petMood: state.pet.mood,
         todayFocusMinutes: Math.round(state.today.focusSeconds / 60),
+        petState: {
+          species: state.pet.species,
+          hunger: state.pet.hunger,
+          affection: state.pet.affection,
+          energy: state.pet.energy,
+          coins: state.pet.coins,
+          action: focusStatus === 'running' ? 'focus' : 'idle',
+        },
       }).then(setUser).catch(() => undefined);
     };
     heartbeat();
     const timer = window.setInterval(heartbeat, 30_000);
     return () => window.clearInterval(timer);
-  }, [focusStatus, state.pet.level, state.pet.mood, state.today.focusSeconds, user?.id]);
+  }, [focusStatus, state.pet.level, state.pet.mood, state.pet.species, state.pet.hunger, state.pet.affection, state.pet.energy, state.pet.coins, state.today.focusSeconds, user?.id]);
 
   const pendingIncoming = useMemo(() => requests.filter((request) => request.direction === 'incoming'), [requests]);
 
@@ -178,5 +190,6 @@ function Avatar({ seed }: { seed: string }) {
 }
 
 function FriendCard({ friend, onInteract }: { friend: SocialUser; onInteract: (friend: SocialUser, type: SocialInteraction['type']) => void }) {
-  return <div className="friend-card"><div className="friend-card-head"><Avatar seed={friend.avatarSeed} /><div><b>{friend.displayName}</b><span><i className={friend.online ? 'online-dot' : 'offline-dot'} /> {friend.online ? '在线' : '离线'} · Lv.{friend.petLevel}</span></div></div><div className="friend-focus-line"><strong>{friend.focusStatus === 'running' ? '正在专注' : moodLabel[friend.petMood] ?? '准备中'}</strong><span>今日 {formatDuration(friend.todayFocusMinutes * 60)}</span></div><div className="friend-interactions"><button type="button" onClick={() => onInteract(friend, 'wave')}>👋</button><button type="button" onClick={() => onInteract(friend, 'cheer')}>加油</button><button type="button" onClick={() => onInteract(friend, 'gift')}>小礼物</button></div></div>;
+  const pet = friend.pet ?? { hunger: 0, affection: 0, energy: 0, coins: 0, action: 'idle', species: 'mochi' };
+  return <div className="friend-card"><div className="friend-card-head"><Avatar seed={friend.avatarSeed} /><div><b>{friend.displayName}</b><span><i className={friend.online ? 'online-dot' : 'offline-dot'} /> {friend.online ? '在线' : '离线'} · Lv.{friend.petLevel}</span></div></div><div className="friend-focus-line"><strong>{friend.focusStatus === 'running' ? '正在专注' : moodLabel[friend.petMood] ?? '准备中'}</strong><span>今日 {formatDuration(friend.todayFocusMinutes * 60)}</span></div><div className="friend-pet-state"><span>饱腹 {pet.hunger}</span><span>亲密 {pet.affection}</span><span>能量 {pet.energy}</span><span>{pet.action === 'idle' ? '待机' : pet.action}</span></div><div className="friend-interactions"><button type="button" onClick={() => onInteract(friend, 'wave')}>👋</button><button type="button" onClick={() => onInteract(friend, 'cheer')}>加油</button><button type="button" onClick={() => onInteract(friend, 'gift')}>小礼物</button></div></div>;
 }

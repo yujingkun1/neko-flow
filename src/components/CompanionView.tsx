@@ -125,16 +125,23 @@ export function CompanionView() {
   const [petBubble, setPetBubble] = useState<string>();
   const [petPulse, setPetPulse] = useState(false);
   const [petAction, setPetAction] = useState<PetAction>('idle');
-  const [roamOffset, setRoamOffset] = useState({ x: 0, y: 0 });
-  const [pointerOffset, setPointerOffset] = useState({ x: 0, y: 0 });
   const [footprints, setFootprints] = useState<PawPrint[]>([]);
   const [friends, setFriends] = useState<SocialUser[]>([]);
   const [friendActions, setFriendActions] = useState<Record<string, FriendAction>>({});
-  const [systemMouseOffset, setSystemMouseOffset] = useState({ x: 0, y: 0 });
   const [mouseBridge, setMouseBridge] = useState<MousePositionSnapshot>();
   const [reminderSound, setReminderSound] = useState<ReminderSound>(() => readReminderSound());
+  const [lowMotion] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
+    const lowCpu = typeof navigatorWithMemory.hardwareConcurrency === 'number' && navigatorWithMemory.hardwareConcurrency <= 2;
+    const lowMemory = typeof navigatorWithMemory.deviceMemory === 'number' && navigatorWithMemory.deviceMemory <= 4;
+    return reduced || lowCpu || lowMemory;
+  });
   const focusRuntimeRef = useRef(focusRuntime);
+  const roamingPetRef = useRef<HTMLDivElement | null>(null);
   const bubbleTimerRef = useRef<number | undefined>(undefined);
+  const actionTimerRef = useRef<number | undefined>(undefined);
   const seenReminderRef = useRef(new Set<string>());
   const initializedReminderRef = useRef(false);
   const elapsed = elapsedForRuntime(focusRuntime, focusClock);
@@ -212,6 +219,7 @@ export function CompanionView() {
   useEffect(() => {
     let mounted = true;
     let frame = 0;
+    let interval: number | undefined;
     const path = speciesProfile.path;
     const current = { ...path[0] };
     let targetIndex = 1;
@@ -226,29 +234,40 @@ export function CompanionView() {
         addPawTrail(current.x, current.y, rotation);
         if (state.pet.level >= speciesProfile.unlockLevel) {
           setPetAction(speciesProfile.action);
-          window.setTimeout(() => setPetAction('idle'), 900);
+          if (actionTimerRef.current) window.clearTimeout(actionTimerRef.current);
+          actionTimerRef.current = window.setTimeout(() => setPetAction('idle'), 900);
           setPetMessage(speciesProfile.actionText);
         } else {
           setPetMessage(speciesProfile.unlockHint);
         }
         targetIndex = (targetIndex + 1) % path.length;
       } else {
-        current.x += dx * 0.018;
-        current.y += dy * 0.018;
+        const step = lowMotion ? 0.16 : 0.018;
+        current.x += dx * step;
+        current.y += dy * step;
       }
-      setRoamOffset({ x: current.x, y: current.y });
-      frame = window.requestAnimationFrame(animate);
+      const pet = roamingPetRef.current;
+      pet?.style.setProperty('--roam-x', `${current.x}px`);
+      pet?.style.setProperty('--roam-y', `${current.y}px`);
+      if (!lowMotion) frame = window.requestAnimationFrame(animate);
     };
-    frame = window.requestAnimationFrame(animate);
+    if (lowMotion) {
+      animate();
+      interval = window.setInterval(animate, 180);
+    } else {
+      frame = window.requestAnimationFrame(animate);
+    }
     return () => {
       mounted = false;
       window.cancelAnimationFrame(frame);
+      if (interval) window.clearInterval(interval);
     };
-  }, [speciesProfile, state.pet.level]);
+  }, [lowMotion, speciesProfile, state.pet.level]);
 
   useEffect(() => {
     let mounted = true;
     let frame = 0;
+    let interval: number | undefined;
     let sampleTimer: number | undefined;
     let retryAt = 0;
     let bridgeAvailable = false;
@@ -257,16 +276,17 @@ export function CompanionView() {
     const current = { x: 0, y: 0 };
     const animate = () => {
       if (!mounted) return;
-      current.x += (target.x - current.x) * 0.16;
-      current.y += (target.y - current.y) * 0.16;
-      if (Math.abs(target.x - current.x) > 0.15 || Math.abs(target.y - current.y) > 0.15) {
-        setSystemMouseOffset({ x: current.x, y: current.y });
-      }
+      const step = lowMotion ? 0.3 : 0.16;
+      current.x += (target.x - current.x) * step;
+      current.y += (target.y - current.y) * step;
+      const pet = roamingPetRef.current;
+      pet?.style.setProperty('--mouse-x', `${current.x}px`);
+      pet?.style.setProperty('--mouse-y', `${current.y}px`);
       if (bridgeAvailable && Math.hypot(current.x - lastTrail.x, current.y - lastTrail.y) > 18) {
         addPawTrail(current.x, current.y, Math.atan2(current.y - lastTrail.y, current.x - lastTrail.x) * (180 / Math.PI));
         lastTrail = { x: current.x, y: current.y };
       }
-      frame = window.requestAnimationFrame(animate);
+      if (!lowMotion) frame = window.requestAnimationFrame(animate);
     };
     const sample = async () => {
       const now = Date.now();
@@ -287,13 +307,19 @@ export function CompanionView() {
     };
     void sample();
     sampleTimer = window.setInterval(() => { void sample(); }, 220);
-    frame = window.requestAnimationFrame(animate);
+    if (lowMotion) {
+      animate();
+      interval = window.setInterval(animate, 140);
+    } else {
+      frame = window.requestAnimationFrame(animate);
+    }
     return () => {
       mounted = false;
       window.clearInterval(sampleTimer);
       window.cancelAnimationFrame(frame);
+      if (interval) window.clearInterval(interval);
     };
-  }, []);
+  }, [lowMotion]);
 
   const showPetBubble = (message: string) => {
     setPetBubble(message);
@@ -305,8 +331,13 @@ export function CompanionView() {
     if (!socialApiConfigured || !loadSocialToken()) return undefined;
     const controller = new AbortController();
     void openSocialEventStream((event, payload) => {
+      if (event === 'presence') {
+        const nextUser = (payload as { user?: SocialUser }).user;
+        if (nextUser) setFriends((current) => current.map((friend) => friend.id === nextUser.id ? nextUser : friend));
+        return;
+      }
       if (event !== 'interaction') return;
-      const interaction = payload as { type?: string; from?: { displayName?: string } };
+      const interaction = payload as { type?: string; from?: { displayName?: string }; petState?: SocialUser['pet'] };
       const sender = interaction.from?.displayName ?? '好友';
       const action = interaction.type === 'gift' ? '送来了一条小鱼干' : interaction.type === 'poke' ? '邀请你一起玩耍' : interaction.type === 'wave' ? '向你挥了挥小爪子' : '送来了一句加油';
       const message = `${sender} ${action}`;
@@ -319,6 +350,7 @@ export function CompanionView() {
 
   useEffect(() => () => {
     if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+    if (actionTimerRef.current) window.clearTimeout(actionTimerRef.current);
   }, []);
 
   const playReminderSound = (sound = reminderSound) => {
@@ -492,7 +524,9 @@ export function CompanionView() {
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = Math.max(-36, Math.min(36, ((event.clientX - bounds.left) / bounds.width - 0.5) * 72));
     const y = Math.max(-18, Math.min(18, ((event.clientY - bounds.top) / bounds.height - 0.5) * 36));
-    setPointerOffset({ x: Math.round(x), y: Math.round(y) });
+    const pet = roamingPetRef.current;
+    pet?.style.setProperty('--pointer-x', `${Math.round(x)}px`);
+    pet?.style.setProperty('--pointer-y', `${Math.round(y)}px`);
   };
 
   const interactFriend = (friend: SocialUser, action: FriendAction, message: string) => {
@@ -539,12 +573,11 @@ export function CompanionView() {
 
   const statusLabel = focusRuntime.phase === 'break' ? (running ? '休息中' : '休息已暂停') : running ? '专注中' : focusRuntime.status === 'paused' ? '已暂停' : focusRuntime.status === 'finished' ? '本轮完成' : '准备开始';
   const mouseStatus = mouseBridge?.available ? '鼠标跟随已开启' : mouseBridge?.reason ?? '正在检测鼠标跟随';
-  const petOffset = { x: roamOffset.x + pointerOffset.x + systemMouseOffset.x, y: roamOffset.y + pointerOffset.y + systemMouseOffset.y };
   const actionClass = `companion-action-${state.pet.level >= speciesProfile.unlockLevel ? petAction : 'idle'}`;
   const speciesClass = `companion-species-${state.pet.species}`;
 
   return (
-    <main className="companion-window">
+    <main className={`companion-window${lowMotion ? ' companion-low-motion' : ''}`}>
       <div className="companion-grain" />
       <div className="companion-header" data-tauri-drag-region onMouseDown={(event) => { if (!(event.target as HTMLElement).closest('button,select')) void startDragging(event); }}>
         <span className="companion-label" data-tauri-drag-region>NEKO FLOW · 拖动这里移动</span><span className="companion-mouse-status" title={mouseStatus} aria-label={mouseStatus}>{mouseBridge?.available ? '跟随' : '静止'}</span>
@@ -553,7 +586,7 @@ export function CompanionView() {
       <div className={`companion-stage ${petPulse ? 'is-bouncing' : ''}`} onMouseMove={handleStagePointer}>
         <div className="companion-orbit" />
         {petBubble && <div className="companion-pet-bubble" role="status">{petBubble}</div>}
-        <div className={`companion-roaming-pet ${speciesClass} ${actionClass}`} style={{ transform: `translate(${petOffset.x}px, ${petOffset.y}px)` }}>
+        <div ref={roamingPetRef} className={`companion-roaming-pet ${speciesClass} ${actionClass}`}>
           <PixelPet mood={running ? 'focused' : state.pet.mood} species={state.pet.species} customImage={state.pet.customImage} size="medium" name={state.pet.name} showName onClick={interactWithPet} />
         </div>
         {footprints.map((footprint) => <span className="companion-footprint" key={footprint.id} style={{ left: `calc(50% + ${footprint.x}px)`, top: `calc(50% + ${footprint.y}px)`, '--paw-rotation': `${footprint.rotation}deg` } as CSSProperties} aria-hidden="true"><i /><i /><i /></span>)}

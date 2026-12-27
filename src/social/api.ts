@@ -8,6 +8,17 @@ export interface SocialUser {
   todayFocusMinutes: number;
   lastSeenAt: string;
   online: boolean;
+  pet: SocialPetState;
+}
+
+export interface SocialPetState {
+  species: string;
+  hunger: number;
+  affection: number;
+  energy: number;
+  coins: number;
+  action: string;
+  actionAt?: string;
 }
 
 export interface FriendRequest {
@@ -69,7 +80,7 @@ export const getFriends = async (): Promise<SocialUser[]> => (await request<{ fr
 export const getFriendRequests = async (): Promise<FriendRequest[]> => (await request<{ requests: FriendRequest[] }>('/v1/friends/requests')).requests;
 export const searchUsers = async (query: string): Promise<SocialUser[]> => (await request<{ users: SocialUser[] }>(`/v1/users/search?q=${encodeURIComponent(query)}`)).users;
 
-export const sendPresence = async (input: { focusStatus: string; petLevel: number; petMood: string; todayFocusMinutes: number }): Promise<SocialUser> => (
+export const sendPresence = async (input: { focusStatus: string; petLevel: number; petMood: string; todayFocusMinutes: number; petState?: Partial<SocialPetState> }): Promise<SocialUser> => (
   await request<{ user: SocialUser }>('/v1/presence', { method: 'POST', body: JSON.stringify(input) })
 ).user;
 
@@ -91,21 +102,35 @@ export const openSocialEventStream = async (onEvent: (event: string, payload: un
   if (!socialApiConfigured) return;
   const token = loadSocialToken();
   if (!token) return;
-  const response = await fetch(`${API_URL}/v1/events`, { headers: { Authorization: `Bearer ${token}` }, signal });
-  if (!response.ok || !response.body) return;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
+  let retryDelay = 1_000;
   while (!signal.aborted) {
-    const next = await reader.read();
-    if (next.done) break;
-    buffer += decoder.decode(next.value, { stream: true });
-    const frames = buffer.split('\n\n');
-    buffer = frames.pop() ?? '';
-    for (const frame of frames) {
-      const event = frame.match(/^event: (.+)$/m)?.[1];
-      const data = frame.match(/^data: (.+)$/m)?.[1];
-      if (event && data) onEvent(event, JSON.parse(data));
+    try {
+      const response = await fetch(`${API_URL}/v1/events`, { headers: { Authorization: `Bearer ${token}` }, signal });
+      if (!response.ok || !response.body) throw new Error(`event stream ${response.status}`);
+      retryDelay = 1_000;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!signal.aborted) {
+        const next = await reader.read();
+        if (next.done) break;
+        buffer += decoder.decode(next.value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const event = frame.match(/^event: (.+)$/m)?.[1];
+          const data = frame.match(/^data: (.+)$/m)?.[1];
+          if (event && data) onEvent(event, JSON.parse(data));
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) return;
     }
+    if (signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, retryDelay);
+      signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+    });
+    retryDelay = Math.min(30_000, retryDelay * 2);
   }
 };

@@ -14,6 +14,9 @@ pub struct ActivitySampleInput {
     pub app_name: String,
     pub seconds: u32,
     pub active: bool,
+    /// Privacy-safe browser hostname. URL paths and query strings are never stored.
+    #[serde(default)]
+    pub site_domain: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -73,7 +76,8 @@ fn open_connection(app: &AppHandle) -> Result<Connection, String> {
                  start_hour REAL NOT NULL,
                  app_name TEXT NOT NULL,
                  seconds INTEGER NOT NULL,
-                 active INTEGER NOT NULL
+                 active INTEGER NOT NULL,
+                 site_domain TEXT
              );
              CREATE INDEX IF NOT EXISTS idx_activity_samples_date_time
                  ON activity_samples(date_key, sampled_at);
@@ -83,6 +87,25 @@ fn open_connection(app: &AppHandle) -> Result<Connection, String> {
              WHERE date_key < date('now', 'localtime', '-90 day');",
         )
         .map_err(|error| format!("cannot initialize activity database: {error}"))?;
+    // Databases created before browser-domain tracking need a small, idempotent
+    // migration. SQLite has no portable `ADD COLUMN IF NOT EXISTS` syntax.
+    let has_site_domain = connection
+        .prepare("PRAGMA table_info(activity_samples)")
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get::<_, String>(1))?
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .map(|columns| columns.iter().any(|column| column == "site_domain"))
+        .unwrap_or(false);
+    if !has_site_domain {
+        connection
+            .execute(
+                "ALTER TABLE activity_samples ADD COLUMN site_domain TEXT",
+                [],
+            )
+            .map_err(|error| format!("cannot migrate activity database: {error}"))?;
+    }
     Ok(connection)
 }
 
@@ -306,8 +329,8 @@ pub fn record_activity_sample(
     let connection = open_connection(&app)?;
     connection
         .execute(
-            "INSERT INTO activity_samples(date_key, sampled_at, start_hour, app_name, seconds, active)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO activity_samples(date_key, sampled_at, start_hour, app_name, seconds, active, site_domain)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 sample.date_key,
                 sample.sampled_at,
@@ -315,6 +338,7 @@ pub fn record_activity_sample(
                 sample.app_name,
                 sample.seconds,
                 if sample.active { 1 } else { 0 },
+                sample.site_domain,
             ],
         )
         .map_err(|error| format!("cannot record activity sample: {error}"))?;

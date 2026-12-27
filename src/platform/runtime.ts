@@ -14,6 +14,16 @@ export interface PlatformSnapshot {
   idleSeconds?: number;
 }
 
+export interface TrackingCapabilities {
+  keyboard: boolean;
+  mouse: boolean;
+  idle: boolean;
+  activeWindow: boolean;
+  browserDomain: boolean;
+  source: string;
+  reason?: string;
+}
+
 export interface MousePositionSnapshot {
   x: number;
   y: number;
@@ -29,6 +39,7 @@ export interface ActivitySampleInput {
   appName: string;
   seconds: number;
   active: boolean;
+  siteDomain?: string;
 }
 
 export const isTauri = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -42,6 +53,33 @@ export const getPlatformSnapshot = async (): Promise<PlatformSnapshot> => {
     return await invoke<PlatformSnapshot>('get_platform_snapshot');
   } catch {
     return { platform: browserPlatform, arch: 'unknown', isDesktopShell: true, idleSeconds: undefined };
+  }
+};
+
+export const getTrackingCapabilities = async (): Promise<TrackingCapabilities> => {
+  if (!isTauri()) {
+    return {
+      keyboard: true,
+      mouse: true,
+      idle: false,
+      activeWindow: false,
+      browserDomain: false,
+      source: 'browser',
+      reason: '浏览器预览只能统计当前页面交互，无法读取系统级活动',
+    };
+  }
+  try {
+    return await invoke<TrackingCapabilities>('get_tracking_capabilities');
+  } catch {
+    return {
+      keyboard: false,
+      mouse: false,
+      idle: false,
+      activeWindow: false,
+      browserDomain: false,
+      source: 'unknown',
+      reason: '平台追踪能力探测失败',
+    };
   }
 };
 
