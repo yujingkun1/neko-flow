@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, ExternalLink, Gamepad2, MessageCircle } from 'lucide-react';
-import { getRichPresenceStatus, publishRichPresence, type RichPresenceProvider, type RichPresenceStatus } from '../social/richPresence';
+import { getRichPresenceStatus, isRichPresenceEnabled, publishRichPresence, setRichPresenceEnabled, type RichPresenceProvider, type RichPresenceStatus } from '../social/richPresence';
 
 interface RichPresencePanelProps {
   focusStatus: string;
@@ -29,8 +29,9 @@ export function RichPresencePanel({ focusStatus, petName, level }: RichPresenceP
       startedAt: focusStatus === 'running' ? Date.now() : undefined,
     });
     setStatuses((current) => ({ ...current, [provider]: status }));
+    if (status.available) setRichPresenceEnabled(provider, true);
     setBusy(undefined);
   };
-  return <section className="panel rich-presence-panel"><div className="panel-heading"><div><span className="section-kicker">RICH PRESENCE</span><h3>把专注状态分享给好友</h3></div><ExternalLink size={18} /></div><div className="rich-presence-list">{(['discord', 'steam'] as RichPresenceProvider[]).map((provider) => { const Icon = labels[provider].icon; const status = statuses[provider]; return <div className="rich-presence-row" key={provider}><span className="rich-presence-icon"><Icon size={17} /></span><div className="rich-presence-copy"><b>{labels[provider].title}</b><small>{status?.message ?? labels[provider].description}</small></div><button type="button" className={`outline-action ${status?.available ? 'is-connected' : ''}`} onClick={() => void publish(provider)} disabled={busy === provider}>{status?.available ? <Check size={14} /> : <Icon size={14} />}{busy === provider ? '同步中' : status?.available ? '已同步' : '连接'}</button></div>; })}</div></section>;
+  return <section className="panel rich-presence-panel"><div className="panel-heading"><div><span className="section-kicker">RICH PRESENCE</span><h3>把专注状态分享给好友</h3></div><ExternalLink size={18} /></div><div className="rich-presence-list">{(['discord', 'steam'] as RichPresenceProvider[]).map((provider) => { const Icon = labels[provider].icon; const status = statuses[provider]; const enabled = isRichPresenceEnabled(provider); return <div className="rich-presence-row" key={provider}><span className="rich-presence-icon"><Icon size={17} /></span><div className="rich-presence-copy"><b>{labels[provider].title}</b><small>{enabled ? '已开启自动同步 · ' : ''}{status?.message ?? labels[provider].description}</small></div><button type="button" className={`outline-action ${status?.available ? 'is-connected' : ''}`} onClick={() => void publish(provider)} disabled={busy === provider}>{status?.available ? <Check size={14} /> : <Icon size={14} />}{busy === provider ? '同步中' : status?.available ? '已同步' : '连接'}</button></div>; })}</div></section>;
 }
 

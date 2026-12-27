@@ -69,6 +69,7 @@ import { UsageBars } from './components/UsageBars';
 import { FlowTrend } from './components/FlowTrend';
 import { TaskReminderPanel } from './components/TaskReminderPanel';
 import { RichPresencePanel } from './components/RichPresencePanel';
+import { isRichPresenceEnabled, publishRichPresence } from './social/richPresence';
 import { getAutostartCapabilities, setAutostart, type AutostartCapabilities } from './platform/autostart';
 
 function formatDayLabel(date = new Date()): string {
@@ -290,6 +291,14 @@ function App() {
     sampler.start();
     return sampler.stop;
   }, []);
+
+  useEffect(() => {
+    const details = focusStatus === 'running' ? `正在和 ${state.pet.name} 专注` : `和 ${state.pet.name} 一起休息`;
+    const payload = { details, state: `Neko Flow · Lv.${state.pet.level}`, startedAt: focusStatus === 'running' ? Date.now() : undefined };
+    (['discord', 'steam'] as const).forEach((provider) => {
+      if (isRichPresenceEnabled(provider)) void publishRichPresence(provider, payload);
+    });
+  }, [focusStatus, focusRuntime.sessionId, state.pet.name, state.pet.level]);
 
   useEffect(() => {
     if (!toast) return undefined;
