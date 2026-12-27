@@ -3,6 +3,7 @@
 mod activity_store;
 mod autostart;
 mod browser_bridge;
+mod keyboard_tracker;
 mod steamworks_bridge;
 
 use serde::Serialize;
@@ -171,25 +172,6 @@ struct TrackingCapabilities {
     keyboard_reason: Option<String>,
     source: String,
     reason: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct KeyboardStatsSnapshot {
-    available: bool,
-    event_count: Option<u64>,
-    source: String,
-    inferred: bool,
-    reason: Option<String>,
-}
-
-fn keyboard_capability_reason() -> String {
-    match std::env::consts::OS {
-        "macos" => "需要 CGEventTap 与辅助功能权限才能统计真实键盘事件".to_string(),
-        "windows" => "需要 Windows low-level keyboard hook 才能统计真实键盘事件".to_string(),
-        "linux" => "需要 XInput/XRecord 或 evdev 权限才能统计真实键盘事件".to_string(),
-        _ => "当前平台未提供真实键盘事件计数".to_string(),
-    }
 }
 
 fn unavailable_mouse_position(source: &str, reason: &str) -> MousePositionSnapshot {
@@ -610,14 +592,8 @@ fn looks_like_browser(app: &str, title: &str) -> bool {
 }
 
 #[tauri::command]
-fn get_keyboard_stats() -> KeyboardStatsSnapshot {
-    KeyboardStatsSnapshot {
-        available: false,
-        event_count: None,
-        source: "idle-only".to_string(),
-        inferred: false,
-        reason: Some(keyboard_capability_reason()),
-    }
+fn get_keyboard_stats() -> keyboard_tracker::KeyboardStatsSnapshot {
+    keyboard_tracker::snapshot()
 }
 
 #[tauri::command]
@@ -643,12 +619,11 @@ fn get_tracking_capabilities() -> TrackingCapabilities {
     if !active_window {
         reasons.push("活动窗口桥接不可用".to_string());
     }
+    let keyboard = keyboard_tracker::snapshot();
     TrackingCapabilities {
-        // Native idle time is intentionally not reported as keyboard events.
-        // A true key count requires a platform event tap/hook and explicit user permission.
-        keyboard: false,
-        keyboard_source: "idle-only".to_string(),
-        keyboard_reason: Some(keyboard_capability_reason()),
+        keyboard: keyboard.available,
+        keyboard_source: keyboard.source,
+        keyboard_reason: keyboard.reason,
         mouse: mouse.available,
         idle: idle.is_some(),
         active_window,
@@ -669,6 +644,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             browser_bridge::initialize(&app.handle()).map_err(std::io::Error::other)?;
+            #[cfg(desktop)]
+            let _ = keyboard_tracker::initialize();
             activity_store::initialize(&app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })

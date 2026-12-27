@@ -1,4 +1,4 @@
-import { getBrowserDomain, getMousePosition, getPlatformSnapshot } from '../platform/runtime';
+import { getBrowserDomain, getKeyboardStats, getMousePosition, getPlatformSnapshot } from '../platform/runtime';
 
 export interface ActivitySample {
   timestamp: string;
@@ -38,8 +38,8 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
   let timer: number | undefined;
   let inputEvents = 0;
   let mouseEvents = 0;
-  let previousIdleSeconds: number | undefined;
   let previousMouse: { x: number; y: number } | undefined;
+  let previousKeyboardCount: number | undefined;
   const onInput = () => { inputEvents = Math.min(10_000, inputEvents + 1); };
   const onMouse = () => { mouseEvents = Math.min(10_000, mouseEvents + 1); };
   const sample = async () => {
@@ -48,7 +48,18 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
     const idleSeconds = platform.idleSeconds ?? 0;
     let globalInputEvents = 0;
     let globalMouseEvents = 0;
+    let globalKeyboardAvailable = false;
     if (platform.isDesktopShell) {
+      const keyboard = await getKeyboardStats();
+      if (keyboard.available && typeof keyboard.eventCount === 'number') {
+        globalKeyboardAvailable = true;
+        if (previousKeyboardCount !== undefined && keyboard.eventCount >= previousKeyboardCount) {
+          globalInputEvents = Math.min(2_000, keyboard.eventCount - previousKeyboardCount);
+        }
+        previousKeyboardCount = keyboard.eventCount;
+      } else {
+        previousKeyboardCount = undefined;
+      }
       const pointer = await getMousePosition();
       if (pointer.available) {
         if (previousMouse) {
@@ -57,10 +68,6 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
         }
         previousMouse = { x: pointer.x, y: pointer.y };
       }
-      if (previousIdleSeconds !== undefined && idleSeconds < previousIdleSeconds) {
-        globalInputEvents = Math.min(2_000, Math.round((previousIdleSeconds - idleSeconds) * 2));
-      }
-      previousIdleSeconds = idleSeconds;
     }
     // The desktop shell keeps sampling while its dashboard is behind another app.
     // Native idle time pauses records after two minutes without keyboard or mouse input.
@@ -86,7 +93,7 @@ export const createActivitySampler = (onSample: (sample: ActivitySample) => void
       isActive,
       isDesktopShell: platform.isDesktopShell,
       idleSeconds,
-      inputEvents: inputEvents + globalInputEvents,
+      inputEvents: globalKeyboardAvailable ? globalInputEvents : inputEvents,
       mouseEvents: mouseEvents + globalMouseEvents,
     });
     inputEvents = 0;
