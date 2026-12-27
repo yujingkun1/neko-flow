@@ -38,6 +38,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Install dependencies
         run: npm ci
+      - name: Fetch Steamworks redistributable
+        run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+      - name: Validate Steam runtime and App ID
+        run: node scripts/prepare-steam-runtime.mjs --check --require-app-id
+      - name: Stage Steam runtime files
+        run: node scripts/prepare-steam-runtime.mjs --output ./steam-runtime --write-appid
       - name: Build Steamworks-enabled installer
         uses: tauri-apps/tauri-action@v0
         env:
@@ -47,9 +53,17 @@ jobs:
           uploadWorkflowArtifacts: true
           workflowArtifactNamePattern: neko-flow-steam-[version]-[platform]-[arch]-[bundle]
 
+      - name: Upload Steam runtime sidecar
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-steam-runtime-${{ runner.os }}
+          path: steam-runtime/
+          if-no-files-found: error
+
       - name: Explain Steam runtime packaging
         run: |
           echo "Steam App ID ${NEKO_FLOW_STEAM_APP_ID} was supplied to this build workflow."
+          echo 'The Steam runtime sidecar artifact contains the matching redistributable and steam_appid.txt for local QA.'
+          echo 'For SteamPipe, place the sidecar runtime file beside the application executable in the depot.'
           echo 'The desktop client still needs to be launched through Steam or initialize the adapter with this App ID at runtime.'
-          echo 'The Steamworks redistributables are supplied by the release owner and must be placed beside the app binary.'
           echo 'If the Steam client or redistributables are missing, the app reports unavailable status instead of pretending to connect.'

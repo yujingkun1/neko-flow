@@ -77,7 +77,7 @@ Flow Index 会根据专注时长、电脑前活跃时长、空闲时长和完成
 
 Android 已接入使用情况访问桥接。iOS 保留专注、宠物和好友能力，应用使用统计会遵循系统权限边界。不同平台的权限提示会在设置页明确展示。
 
-Steam 版本提供可选的 Steamworks 适配层，可以接入成就、统计和 Steam Cloud。未从 Steam 启动或未配置 SDK 时，状态会显示为未连接。Discord Rich Presence 与 Steam 状态同步都保持可选，不会伪造在线状态。
+Steam 版本提供可选的 Steamworks 适配层，可以接入成就、统计和 Steam Cloud。未从 Steam 启动或未配置 SDK 时，状态会显示为未连接。Discord Rich Presence 与 Steam 状态同步都保持可选，不会伪造在线状态。Steamworks 运行库必须和桌面可执行文件放在同一目录，仓库提供 `npm run steam:runtime:check` 和 `npm run steam:runtime:stage` 来检查并准备对应平台的 `steam_api` 文件。Steam 发布工作流会把运行库侧车和 `steam_appid.txt` 一起作为独立 artifact，供 SteamPipe 放入 depot。详细说明见 [`steam-runtime/README.md`](steam-runtime/README.md)。
 
 Windows、macOS 和 Linux 安装包，以及 Android APK 和 iOS 模拟器构建由 GitHub Actions 统一产出。移动端真实使用统计仍以 Android 使用情况授权和 iOS 系统能力为准。
 

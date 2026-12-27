@@ -5,6 +5,11 @@ dist
 *.log
 src-tauri/target
 src-tauri/gen
+steam-runtime/*.dll
+steam-runtime/*.so
+steam-runtime/*.dylib
+steam-runtime/steam_appid.txt
+steam-runtime/steam_runtime_manifest.json
 .env
 .env.*
 !.env.example

@@ -14,7 +14,9 @@
     "tauri": "tauri",
     "server:start": "node server/index.mjs",
     "server:check": "node --check server/index.mjs",
-    "server:smoke": "node server/smoke.mjs"
+    "server:smoke": "node server/smoke.mjs",
+    "steam:runtime:check": "node scripts/prepare-steam-runtime.mjs --check --require-app-id",
+    "steam:runtime:stage": "node scripts/prepare-steam-runtime.mjs --output ./steam-runtime --write-appid"
   },
   "dependencies": {
     "@tauri-apps/api": "2.6.0",
