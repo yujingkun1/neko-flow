@@ -52,7 +52,7 @@ jobs:
           mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort)
           test "${#apks[@]}" -gt 0
           for apk in "${apks[@]}"; do
-            node mobile/smoke.mjs android "$apk"
+            AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt" node mobile/smoke.mjs android "$apk"
           done
       - name: Upload APK
         uses: actions/upload-artifact@v4
