@@ -1,0 +1,12 @@
+{
+  "identifier": "mobile",
+  "description": "Mobile capabilities for Neko Flow",
+  "platforms": ["android", "iOS"],
+  "windows": ["main", "companion"],
+  "permissions": [
+    "core:default",
+    "activity-probe:default",
+    "native-bridges",
+    "browser-bridge"
+  ]
+}
