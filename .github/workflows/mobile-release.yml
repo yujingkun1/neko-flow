@@ -42,6 +42,7 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -51,7 +52,7 @@ jobs:
       - name: Initialize Android target
         run: npm run tauri -- android init --ci --skip-targets-install
       - name: Build release APKs
-        run: npm run tauri -- android build --release --apk --split-per-abi --target aarch64 --target x86_64 --ci
+        run: npm run tauri -- android build --apk --split-per-abi --target aarch64 --target x86_64 --ci
       - name: Sign release APKs when credentials are configured
         env:
           REQUIRE_SIGNING: ${{ inputs.require_signing }}
@@ -171,11 +172,11 @@ jobs:
         if: env.IOS_SIGNING_READY == 'true'
         env:
           DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm run tauri -- ios build --release --target aarch64 --ci
+        run: npm run tauri -- ios build --target aarch64 --ci
       - name: Build iOS simulator app for install smoke
         # Keep simulator installation coverage even when a signed device app
         # is produced in the same release run.
-        run: npm run tauri -- ios build --release --target aarch64-sim --ci
+        run: npm run tauri -- ios build --target aarch64-sim --ci
       - name: Smoke test iOS bundle
         env:
           NEKO_FLOW_BUNDLE_ID: com.yujingkun.nekoflow
