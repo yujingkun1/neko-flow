@@ -1,6 +1,7 @@
 name: Neko Flow installers
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*'
@@ -38,12 +39,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Neko Flow ${{ github.ref_name }}
-          releaseBody: Automated desktop installers for Windows, macOS, and Linux.
-          releaseDraft: true
-          prerelease: false
           args: --ci
-          releaseAssetNamePattern: neko-flow-[version]-[platform]-[arch]-[bundle][ext]
           uploadWorkflowArtifacts: true
           workflowArtifactNamePattern: neko-flow-[version]-[platform]-[arch]-[bundle]
+
+      - name: Upload desktop bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: neko-flow-desktop-${{ runner.os }}
+          path: src-tauri/target/release/bundle/**
+          if-no-files-found: error

@@ -381,11 +381,11 @@ fn read_active_window() -> Option<(String, String)> {
         .args(["-root", "_NET_ACTIVE_WINDOW"])
         .output()
         .ok()
-        .map(|output| {
+        .and_then(|output| {
             String::from_utf8_lossy(&output.stdout)
                 .split_whitespace()
-                .last()?
-                .to_string()
+                .last()
+                .map(ToOwned::to_owned)
         })?;
     let title = Command::new("xprop")
         .args(["-id", &active_id, "_NET_WM_NAME", "WM_NAME"])
