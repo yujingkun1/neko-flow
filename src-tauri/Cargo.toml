@@ -5,6 +5,11 @@ description = "A privacy-first focus companion with a living pixel pet"
 authors = ["Jingkun Yu"]
 edition = "2021"
 
+[lib]
+name = "neko_flow"
+path = "src/main.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "=2.6.0", features = [] }
 
